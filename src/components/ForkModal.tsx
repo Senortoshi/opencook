@@ -5,7 +5,7 @@ import { activateFork, createPost, getCookStatus } from "@/app/actions";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 import { satsToDollars, useBsvPrice } from "@/hooks/useBsvPrice";
 import { useCurrencyMode } from "@/hooks/useCurrencyMode";
-import { checkCookName, cookTagFor, forkPostText } from "@/lib/cooks";
+import { checkCookName, cookTagFor, forkPostText, spawnPostText } from "@/lib/cooks";
 import {
   addPendingFork,
   PENDING_FORKS_EVENT,
@@ -22,11 +22,14 @@ type Step =
   | { name: "stuck"; fork: PendingFork; paid: boolean; message: string };
 
 interface ForkModalProps {
-  /** The cook being forked. Not needed when finishing a waiting fork. */
+  /**
+   * The cook being forked. Leave out (with no `resume`) to START A NEW COOK
+   * from nothing.
+   */
   parent?: { id: string; name: string; founderPostId: number | null };
-  /** A fork this device already made that is still waiting for its payment. */
+  /** A cook or fork this device already made that is still waiting for its payment. */
   resume?: PendingFork;
-  /** The current boost price in sats — the fork fee for now. */
+  /** The current boost price in sats — the fee for now. */
   feeSats: number;
   onClose: () => void;
   /** The fork is live: open it. */
@@ -44,13 +47,14 @@ function notifyPending(): void {
 }
 
 /**
- * Fork a cook. Two things happen, in this order:
- *   1. a signed post "OC<new> fork of OC<parent>" — the permanent, public claim
- *      that names the parent (the credit trail);
- *   2. the fee — a paid boost of the parent's founding post, so the original
- *      author and the contributors are the ones paid.
- * The fork is NOT live until (2) goes through. If it doesn't, the fork waits in
- * the side menu and can be finished later without paying twice.
+ * Start a cook, or fork one. Two things happen, in this order:
+ *   1. a signed post — "OC<new> spawn" for a new cook, "OC<new> fork of
+ *      OC<parent>" for a fork. It is the permanent, public claim, and its
+ *      signer becomes the cook's builder;
+ *   2. the fee — an ordinary paid boost (of the new cook's own first post, or
+ *      of the parent's founding post for a fork), split the way every boost is.
+ * The cook is NOT live until (2) goes through. If it doesn't, it waits in the
+ * side menu and can be finished later without paying twice.
  *
  * Shell mirrors `SignInModal`. Starts with `requireIdentity()` (Hard Rule 7).
  */
@@ -140,7 +144,7 @@ export function ForkModal({
   }
 
   async function handleFork(): Promise<void> {
-    if (busy || !parent) return;
+    if (busy || resume) return;
     if (!requireIdentity() || !identity) return;
     setError("");
     const checked = checkCookName(name);
@@ -148,16 +152,18 @@ export function ForkModal({
       setError(checked.reason);
       return;
     }
-    if (parent.founderPostId === null) {
+    if (parent && parent.founderPostId === null) {
       setError("This cook has no posts yet, so there is nobody to pay.");
       return;
     }
-    const content = normalizePostContent(forkPostText(name.trim(), parent.name, pitch));
+    const content = normalizePostContent(
+      parent ? forkPostText(name.trim(), parent.name, pitch) : spawnPostText(name.trim(), pitch)
+    );
     if (content.length > MAX_POST_LENGTH) {
       setError("That description is too long");
       return;
     }
-    set({ name: "working", label: "Posting your fork…" });
+    set({ name: "working", label: parent ? "Posting your fork…" : "Posting your cook…" });
     try {
       if (await getCookStatus(checked.id)) {
         set({ name: "form" });
@@ -177,11 +183,15 @@ export function ForkModal({
         setError(
           posted.reason === "rate_limited"
             ? "Too fast. Try again in a minute."
-            : "Couldn't post the fork. Try again."
+            : "Couldn't post it. Try again."
         );
         return;
       }
-      const fork: PendingFork = { id: checked.id, name: name.trim(), parentName: parent.name };
+      const fork: PendingFork = {
+        id: checked.id,
+        name: name.trim(),
+        parentName: parent?.name ?? "",
+      };
       addPendingFork(window.localStorage, fork);
       notifyPending();
       await pay(fork);
@@ -207,14 +217,18 @@ export function ForkModal({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Fork a cook"
+          aria-label={parent ? "Fork a cook" : "Start a cook"}
           className="w-full max-w-sm rounded-2xl border border-amber-400/20 shadow-[0_8px_32px_rgba(0,0,0,0.6)] overflow-hidden pointer-events-auto max-h-[84svh] overflow-y-auto animate-[slideUp_0.3s_ease-out_backwards]"
           style={{ backgroundColor: "#0f0f0f" }}
         >
           <div className="h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
           <div className="flex items-center justify-between px-4 py-3 border-b border-amber-400/10">
             <p className="text-sm font-semibold text-zinc-100 truncate">
-              {waiting ? `Finish ${waiting.name}` : `Fork ${parentName}`}
+              {waiting
+                ? `Finish ${waiting.name}`
+                : parentName
+                  ? `Fork ${parentName}`
+                  : "Start a cook"}
             </p>
             <button
               type="button"
@@ -240,10 +254,12 @@ export function ForkModal({
           </div>
 
           <div className="px-4 py-4 space-y-3 text-sm text-zinc-300">
-            {step.name === "form" && parent && (
+            {step.name === "form" && !resume && (
               <>
                 <label className="block space-y-1.5">
-                  <span className="text-xs text-zinc-500">Name your fork</span>
+                  <span className="text-xs text-zinc-500">
+                    {parent ? "Name your fork" : "Name your cook"}
+                  </span>
                   <input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -256,7 +272,9 @@ export function ForkModal({
                   />
                 </label>
                 <label className="block space-y-1.5">
-                  <span className="text-xs text-zinc-500">What will it do differently?</span>
+                  <span className="text-xs text-zinc-500">
+                    {parent ? "What will it do differently?" : "What are you building?"}
+                  </span>
                   <textarea
                     value={pitch}
                     onChange={(e) => setPitch(e.target.value)}
@@ -269,18 +287,23 @@ export function ForkModal({
                   <p className="text-xs text-zinc-500 break-all">
                     Your first post will read:{" "}
                     <span className="text-zinc-300">
-                      {cookTagFor(name.trim())} fork of {cookTagFor(parent.name)}
+                      {parent
+                        ? `${cookTagFor(name.trim())} fork of ${cookTagFor(parent.name)}`
+                        : `${cookTagFor(name.trim())} spawn`}
                     </span>
                   </p>
                 )}
                 <div className="rounded-xl border border-zinc-800 bg-black/40 px-3 py-2.5 space-y-1.5">
                   <div className="flex justify-between font-semibold text-white tabular-nums">
-                    <span>Fork fee</span>
+                    <span>{parent ? "Fork fee" : "Fee to start"}</span>
                     <span>{money(feeSats)}</span>
                   </div>
                   <p className="text-xs text-zinc-500 leading-snug">
-                    Paid straight to the people who built {parent.name}: its original author and the
-                    contributors. Your fork goes live when the payment goes through, not before.
+                    {parent
+                      ? `Paid straight to the people who came before you: whoever built ${parent.name}, and the contributors.`
+                      : "Paid straight to the contributors, like any boost. Part of it comes back to you as the builder."}{" "}
+                    Nobody holds it in between. It goes live when the payment goes through, not
+                    before, and from then on you are its builder.
                   </p>
                 </div>
                 {error && <p className="text-sm text-red-400">{error}</p>}
@@ -298,7 +321,7 @@ export function ForkModal({
                     disabled={!name.trim()}
                     className="flex-1 rounded-xl bg-amber-500 py-2.5 text-sm font-semibold text-black hover:bg-amber-400 transition-colors disabled:opacity-40 disabled:hover:bg-amber-500"
                   >
-                    Pay and fork
+                    {parent ? "Pay and fork" : "Pay and start"}
                   </button>
                 </div>
               </>
@@ -332,7 +355,7 @@ export function ForkModal({
                   {step.name === "needs_funds"
                     ? `You need ${money(feeSats)} plus a small network fee. Add funds, then finish here.`
                     : (step.name === "stuck" ? step.message : "") ||
-                      "Its first post is saved. It goes live once the fork fee is paid."}
+                      "Its first post is saved. It goes live once the fee is paid."}
                 </p>
                 {step.name === "stuck" && step.paid && (
                   <p className="text-xs text-zinc-500">Trying again will not charge you again.</p>

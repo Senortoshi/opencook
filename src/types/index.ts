@@ -42,6 +42,11 @@ export interface Cook {
   parentId: string | null;
   parentName: string | null;
   founderPostId: number | null;
+  /**
+   * Display name of the cook's builder: the account whose paid, signed post
+   * started it. Null for the first cooks, which were filed by hand and have none.
+   */
+  builderName: string | null;
   createdAt: string;
   postCount: number;
   lastPostId: number | null;

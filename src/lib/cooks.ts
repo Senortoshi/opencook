@@ -11,6 +11,13 @@
  * `OC<new name> fork of OC<parent>`. The fork's own signed first post names its
  * parent, so the credit trail cannot be dropped.
  *
+ * HOW A NEW COOK IS STARTED: a post whose first line reads exactly
+ * `OC<new name> spawn`. The word is required so an ordinary post that happens
+ * to start with an unknown tag never starts a cook by accident.
+ *
+ * Both are created WAITING and go live only once their signer pays for them
+ * (lib/cooks-db.ts `activateCook`). That signer is the cook's BUILDER.
+ *
  * A cook's id is its normalized tag: lowercase letters and digits only. So
  * `OCtherealbitcoin.fun`, `OCTheRealBitcoinFun` and `OCtherealbitcoin.fun.` all
  * mean the same cook.
@@ -45,6 +52,9 @@ const TAG_RE = /^OC([A-Za-z0-9][A-Za-z0-9._-]{1,47})(?=[\s,:;!?]|$)/;
 const FORK_RE =
   /^OC([A-Za-z0-9][A-Za-z0-9._-]{1,47})[ \t]+fork of[ \t]+OC([A-Za-z0-9][A-Za-z0-9._-]{1,47})(?=[\s,:;!?]|$)/i;
 
+// The whole first line must be `OC<name> spawn`; the pitch goes on the lines after it.
+const SPAWN_RE = /^OC([A-Za-z0-9][A-Za-z0-9._-]{1,47})[ \t]+spawn[ \t]*(?:\n|$)/;
+
 export interface ParsedCookPost {
   /** Cook the post is filed under. */
   cookId: string;
@@ -52,7 +62,9 @@ export interface ParsedCookPost {
   name: string;
   /** Present when the post asks to fork: the parent's cook id. */
   forkOf?: string;
-  /** For a fork: the rest of the post after the first line (its pitch). */
+  /** Present when the post asks to start a brand-new cook. */
+  spawn?: true;
+  /** For a fork or a spawn: the rest of the post after the first line (its pitch). */
   pitch?: string;
 }
 
@@ -74,13 +86,21 @@ export function parseCookPost(content: string): ParsedCookPost | null {
       return { cookId, name: tidyName(fork[1]), forkOf, pitch: rest.slice(0, 200) };
     }
   }
+  const spawn = SPAWN_RE.exec(content);
+  if (spawn) {
+    const cookId = cookIdFrom(spawn[1]);
+    if (cookId) {
+      const rest = content.slice(spawn[0].length).trim();
+      return { cookId, name: tidyName(spawn[1]), spawn: true, pitch: rest.slice(0, 200) };
+    }
+  }
   const tag = TAG_RE.exec(content);
   if (!tag) return null;
   const cookId = cookIdFrom(tag[1]);
   return cookId ? { cookId, name: tidyName(tag[1]) } : null;
 }
 
-/** A name someone typed for a new fork: is it usable, and what id does it give? */
+/** A name someone typed for a new cook or fork: is it usable, and what id does it give? */
 export function checkCookName(
   name: string
 ): { ok: true; id: string } | { ok: false; reason: string } {
@@ -102,13 +122,21 @@ export function forkPostText(newName: string, parentName: string, pitch: string)
   return body ? `${head}\n${body}` : head;
 }
 
+/** The exact text of a post that starts a new cook. Single source for the client and tests. */
+export function spawnPostText(name: string, pitch: string): string {
+  const head = `${cookTagFor(name)} spawn`;
+  const body = pitch.trim();
+  return body ? `${head}\n${body}` : head;
+}
+
 /**
- * The string the PAYER signs to say "this payment is for this fork".
- * A fork does not go live until a payment is executed (owner direction,
- * 2026-11-21): the payment is a paid boost of the parent cook's founding post,
- * so the original author and the contributors are the ones paid. This message
- * binds that payment's txid to one cook, so nobody can point at somebody else's
- * boost and call it theirs. Single source for client and server.
+ * The string the PAYER signs to say "this payment is for this cook".
+ * A new cook or a fork does not go live until a payment is executed
+ * (2026-11-21). The payment is an ordinary paid boost — of the parent cook's
+ * founding post for a fork, of the cook's own first post for a new cook — so it
+ * splits the way every boost does and nobody holds it. This message binds that
+ * payment's txid to one cook, so nobody can point at somebody else's boost and
+ * call it theirs. Single source for client and server.
  */
 export function spawnMessage(cookId: string, txid: string): string {
   return `spawn:${cookId}:${txid.trim().toLowerCase()}`;

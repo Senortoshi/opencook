@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { getServerAddress } from "@/services/bsv/wallet";
+import { boostCreatorPubkey } from "@/services/fairness/creator";
 import { getBootPrice, getBootPriceForUser } from "@/services/fairness/pricing";
 import { calculateSplit } from "@/services/fairness/split";
 import { calculateWeights } from "@/services/fairness/weights";
@@ -53,18 +54,20 @@ export async function GET(req: NextRequest) {
 
   const weights = calculateWeights(db);
 
-  // Derive the boosted post creator's BSV address
+  // Who gets the creator share: the post's author, or inside a cook that has
+  // a builder, that builder (services/fairness/creator.ts).
+  const creatorPubkey = boostCreatorPubkey(db, post.id, post.pubkey);
   let creatorAddress: string;
   try {
     const { PublicKey } = await import("@bsv/sdk");
-    creatorAddress = PublicKey.fromString(post.pubkey).toAddress().toString();
+    creatorAddress = PublicKey.fromString(creatorPubkey).toAddress().toString();
   } catch {
     return NextResponse.json({ error: "Invalid creator pubkey" }, { status: 422 });
   }
 
   const split = calculateSplit(
     effectivePrice,
-    post.pubkey,
+    creatorPubkey,
     creatorAddress,
     platformAddress,
     weights

@@ -666,6 +666,7 @@ function FeedContent({
         onOpenCook={openCook}
         pendingForks={pendingForks}
         onResumeFork={(fork) => setForkTarget({ resume: fork })}
+        onStartCook={() => setForkTarget({})}
         onOpenPost={handleOpenPost}
       />
 

@@ -4,6 +4,7 @@ The working sessions behind OpenCook, one file each, newest first. Written by `s
 
 Each file holds what the contributor typed and what the AI replied. Tool calls, their output and the AI's private reasoning are left out. Keys, emails and machine paths are blanked.
 
+- [2026-11-22: Unexplained recent failure](2026-11-22-f81b095c.md)
 - [2026-11-22: Git sync rule for updates and conversations](2026-11-22-1e84f08c.md)
 - [2026-11-21: drop-rotating-addresses-stack](2026-11-21-5997e87a.md)
 - [2026-11-20: Session resume check-in](2026-11-20-bc0e6326.md)

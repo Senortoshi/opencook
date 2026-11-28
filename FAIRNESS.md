@@ -61,6 +61,10 @@ The pool has an EPOCH. Posts with `created_at < launchTs` — the backdated gene
 
 The boosted creator also gets their normal pool share on top of the bonus.
 
+### Inside a cook: the creator bonus goes to the cook's builder (BUILT 2026-11-28 ON A BRANCH — owner sign-off and audit pending, not deployed)
+
+The split itself does not change: 5% platform, 15% creator bonus, 80% pool. What changes is who the 15% goes to when the boosted post is inside a cook that has a builder: it goes to the **builder** (the account whose signed, paid post started the cook), not to the boosted post's author. The post's author is paid by the pool like every other contributor. Posts outside a cook, and posts inside one of the first hand-filed cooks (which have no builder), pay the post's author as before. One function decides this, `src/services/fairness/creator.ts` `boostCreatorPubkey`, used by both boost paths. See DECISIONS.md "Built: the builder gets the creator share, and a cook can be started".
+
 ### Free vs Paid Boots
 
 Free boots and paid boots run through the same split mechanism, but at different price points.

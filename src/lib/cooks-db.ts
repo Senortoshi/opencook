@@ -8,13 +8,15 @@
  *                   and the post that founded it.
  *   - `cook_posts`  which cook a post is filed under (a post is in at most one).
  *
- * Deliberately NOT here: any payout or split. Paying a cook is a separate,
- * undecided piece (owner call) and nothing in this file moves or assigns money.
+ * Deliberately NOT here: any payout or split. Nothing in this file moves or
+ * assigns money. Who receives the creator share of a boost inside a cook is
+ * worked out in `services/fairness/creator.ts`, from these rows.
  */
 
 import { COOK_SEEDS, CURATED_BEFORE } from "@/data/cooks-seed";
 import type { Cook, Post } from "@/types";
 import { cookIdFrom, parseCookPost } from "./cooks";
+import { normalizePubkey } from "./pubkey";
 
 type Db = import("better-sqlite3").Database;
 
@@ -97,14 +99,13 @@ export function seedCooks(db: Db): number {
 
 /**
  * File a NEW post by the tag at the start of its text, creating the cook when
- * the post is a valid fork (`OCnew fork of OCparent`). Call inside the same
- * transaction that inserts the post. Returns what happened, for tests.
+ * the post is a valid fork (`OCnew fork of OCparent`) or a valid start
+ * (`OCnew spawn`). Call inside the same transaction that inserts the post.
+ * Returns what happened, for tests.
  *
- * A fork is created PENDING and goes live only once paid for.
+ * A new cook or fork is created PENDING and goes live only once paid for.
  *
- * A tag for a cook that does not exist files nothing: starting a brand-new
- * cook from nothing is not open yet (it is meant to cost something — owner
- * decision pending), so only forks of an existing cook create one.
+ * Any other tag for a cook that does not exist files nothing.
  */
 export function fileNewPost(
   db: Db,
@@ -117,22 +118,29 @@ export function fileNewPost(
 
   let created = false;
   if (!exists(parsed.cookId)) {
-    if (!parsed.forkOf || !exists(parsed.forkOf)) return null;
-    const parent = db.prepare("SELECT name FROM cooks WHERE id = ?").get(parsed.forkOf) as {
-      name: string;
-    };
-    // A fork starts PENDING: it is not listed and has no feed until a payment
-    // is executed for it (see `activateCook`).
-    db.prepare(
+    // PENDING: not listed, no feed, until a payment is executed (see `activateCook`).
+    const add = db.prepare(
       "INSERT INTO cooks (id, name, kind, pitch, parent_id, founder_post_id, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')"
-    ).run(
-      parsed.cookId,
-      parsed.name,
-      `Fork of ${parent.name}`,
-      parsed.pitch || null,
-      parsed.forkOf,
-      postId
     );
+    if (parsed.forkOf) {
+      // Only a cook that is live can be forked.
+      const parent = db
+        .prepare("SELECT name FROM cooks WHERE id = ? AND status = 'live'")
+        .get(parsed.forkOf) as { name: string } | undefined;
+      if (!parent) return null;
+      add.run(
+        parsed.cookId,
+        parsed.name,
+        `Fork of ${parent.name}`,
+        parsed.pitch || null,
+        parsed.forkOf,
+        postId
+      );
+    } else if (parsed.spawn) {
+      add.run(parsed.cookId, parsed.name, "Cook", parsed.pitch || null, null, postId);
+    } else {
+      return null;
+    }
     created = true;
   }
   db.prepare("INSERT OR IGNORE INTO cook_posts (post_id, cook_id) VALUES (?, ?)").run(
@@ -153,6 +161,7 @@ interface CookRow {
   parent_name: string | null;
   founder_post_id: number | null;
   created_at: string;
+  builder_name: string | null;
   post_count: number;
   last_post_id: number | null;
   last_active: string | null;
@@ -164,6 +173,8 @@ export function listCooks(db: Db): Cook[] {
   const rows = db
     .prepare(`
       SELECT c.*, parent.name AS parent_name,
+        (SELECT fp.author_name FROM posts fp
+          WHERE fp.id = c.founder_post_id AND c.activation_txid IS NOT NULL) AS builder_name,
         COUNT(cp.post_id) AS post_count,
         MAX(cp.post_id) AS last_post_id,
         MAX(p.created_at) AS last_active,
@@ -190,6 +201,7 @@ export function listCooks(db: Db): Cook[] {
     parentId: row.parent_id,
     parentName: row.parent_name,
     founderPostId: row.founder_post_id,
+    builderName: row.builder_name,
     createdAt: row.created_at,
     postCount: row.post_count,
     lastPostId: row.last_post_id,
@@ -226,7 +238,10 @@ export interface CookStatus {
   status: "live" | "pending";
   parentId: string | null;
   parentName: string | null;
-  /** The post a fork's payment must boost: the PARENT's founding post. */
+  /**
+   * The post the payment must boost: the PARENT's founding post for a fork,
+   * the cook's own first post for a cook started from nothing.
+   */
   payPostId: number | null;
 }
 
@@ -237,7 +252,8 @@ export function cookStatus(db: Db, cookId: string): CookStatus | null {
   const row = db
     .prepare(`
       SELECT c.id, c.name, c.status, c.parent_id, parent.name AS parent_name,
-        parent.founder_post_id AS pay_post_id
+        CASE WHEN c.parent_id IS NULL THEN c.founder_post_id ELSE parent.founder_post_id END
+          AS pay_post_id
       FROM cooks c LEFT JOIN cooks parent ON parent.id = c.parent_id
       WHERE c.id = ?
     `)
@@ -271,20 +287,25 @@ export type ActivateResult =
         | "no_payment"
         | "wrong_post"
         | "wrong_payer"
+        | "not_founder"
         | "not_paid"
         | "too_old"
         | "used";
     };
 
 /**
- * Take a pending fork live — only against a RECORDED, PAID boost.
+ * Take a pending cook or fork live — only against a RECORDED, PAID boost.
  *
  * `txid` must be a boost that `/api/boot-confirm` already verified and
- * recorded (so the money really moved, to the split the server checked), and:
- *   - it boosted the PARENT cook's founding post (the original author and the
- *     contributors are who got paid);
+ * recorded (so the money really moved), and:
+ *   - it boosted the right post: the PARENT cook's founding post for a fork,
+ *     the cook's own first post for a cook started from nothing;
  *   - it was paid by `payerAddress` — the caller has already verified that this
  *     address signed `spawnMessage(cookId, txid)`;
+ *   - the payer is the account that signed the cook's first post
+ *     (`payerPubkey`). One account claims, pays and becomes the cook's BUILDER,
+ *     so who the builder is can be read from the chain: the signer of the
+ *     spawn or fork post;
  *   - it was a paid boost, not a server-funded free one;
  *   - it happened after the fork was created (an old boost can't be reused);
  *   - it has not already taken another fork live (unique index).
@@ -292,13 +313,17 @@ export type ActivateResult =
  */
 export function activateCook(
   db: Db,
-  input: { cookId: string; txid: string; payerAddress: string }
+  input: { cookId: string; txid: string; payerAddress: string; payerPubkey: string }
 ): ActivateResult {
   const cook = db
     .prepare(`
       SELECT c.id, c.status, c.created_at, c.activation_txid,
-        parent.founder_post_id AS pay_post_id
-      FROM cooks c LEFT JOIN cooks parent ON parent.id = c.parent_id
+        CASE WHEN c.parent_id IS NULL THEN c.founder_post_id ELSE parent.founder_post_id END
+          AS pay_post_id,
+        founder.pubkey AS founder_pubkey
+      FROM cooks c
+      LEFT JOIN cooks parent ON parent.id = c.parent_id
+      LEFT JOIN posts founder ON founder.id = c.founder_post_id
       WHERE c.id = ?
     `)
     .get(input.cookId) as
@@ -308,6 +333,7 @@ export function activateCook(
         created_at: string;
         activation_txid: string | null;
         pay_post_id: number | null;
+        founder_pubkey: string | null;
       }
     | undefined;
   if (!cook) return { ok: false, reason: "unknown_cook" };
@@ -331,6 +357,10 @@ export function activateCook(
     return { ok: false, reason: "wrong_post" };
   }
   if (boost.boosted_by !== input.payerAddress) return { ok: false, reason: "wrong_payer" };
+  const founder = normalizePubkey(cook.founder_pubkey);
+  if (!founder || founder !== normalizePubkey(input.payerPubkey)) {
+    return { ok: false, reason: "not_founder" };
+  }
   if (boost.is_free !== 0) return { ok: false, reason: "not_paid" };
   if (boost.booted_at < cook.created_at) return { ok: false, reason: "too_old" };
 
@@ -342,7 +372,7 @@ export function activateCook(
       .run(input.txid, cook.id).changes;
     return changed === 1 ? { ok: true } : { ok: false, reason: "used" };
   } catch {
-    // Unique index: this payment already took another fork live.
+    // Unique index: this payment already took another cook live.
     return { ok: false, reason: "used" };
   }
 }

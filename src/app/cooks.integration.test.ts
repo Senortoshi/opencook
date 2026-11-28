@@ -25,9 +25,10 @@ vi.mock("next/headers", () => ({
 }));
 
 import { COOK_SEEDS } from "@/data/cooks-seed";
-import { forkPostText, spawnMessage } from "@/lib/cooks";
+import { forkPostText, spawnMessage, spawnPostText } from "@/lib/cooks";
 import { seedCooks } from "@/lib/cooks-db";
 import { db } from "@/lib/db";
+import { boostCreatorPubkey } from "@/services/fairness/creator";
 import { activateFork, createPost, getCookPosts, getCookStatus, getCooks } from "./actions";
 
 function sign(key: PrivateKey, message: string): string {
@@ -149,7 +150,7 @@ describe("cooks — integration", () => {
     const forker = PrivateKey.fromRandom();
     const forkerAddress = forker.toPublicKey().toAddress().toString();
 
-    await postAs(forkPostText("FrogRun", "Froge", "an endless runner"));
+    await postAs(forkPostText("FrogRun", "Froge", "an endless runner"), forker);
     expect(await getCookStatus("frogrun")).toEqual({
       id: "frogrun",
       name: "FrogRun",
@@ -174,8 +175,81 @@ describe("cooks — integration", () => {
     expect(cooks.map((c) => c.id)).toEqual(["frogrun", "froge"]);
     expect(cooks[0]).toMatchObject({ kind: "Fork of Froge", parentId: "froge", postCount: 1 });
     expect(cooks[0].pitch).toBe("an endless runner");
+    // The forker is the fork's builder; the hand-made parent has none.
+    expect(cooks[0].builderName).toMatch(/^anon_/);
+    expect(cooks[1].builderName).toBeNull();
     // Asking again after a dropped reply is harmless.
     expect(await activate("frogrun", txid, forker)).toEqual({ ok: true });
+  });
+
+  it("a new cook is started with `OC<name> spawn`, and is live only once its signer pays", async () => {
+    const builder = PrivateKey.fromRandom();
+    const builderAddress = builder.toPublicKey().toAddress().toString();
+    const builderPubkey = builder.toPublicKey().toString();
+
+    const spawn = await postAs(spawnPostText("FrogRun", "an endless runner"), builder);
+    expect(await getCookStatus("frogrun")).toEqual({
+      id: "frogrun",
+      name: "FrogRun",
+      status: "pending",
+      parentId: null,
+      parentName: null,
+      // A cook started from nothing is paid for by boosting its own first post.
+      payPostId: spawn.id,
+    });
+    expect(await getCooks()).toEqual([]); // not listed yet
+    expect(await getCookPosts("frogrun")).toHaveLength(1);
+
+    // While it waits there is no builder: a boost pays the post's own author.
+    expect(boostCreatorPubkey(db, spawn.id, builderPubkey)).toBe(builderPubkey);
+
+    const txid = recordBoost(spawn.id, builderAddress);
+    expect(await activate("frogrun", txid, builder)).toEqual({ ok: true });
+
+    const [cook] = await getCooks();
+    expect(cook).toMatchObject({
+      id: "frogrun",
+      kind: "Cook",
+      parentId: null,
+      pitch: "an endless runner",
+      postCount: 1,
+    });
+    expect(cook.builderName).toMatch(/^anon_/);
+
+    // From now on, a boost of ANYONE's post inside the cook pays its builder.
+    const poster = PrivateKey.fromRandom();
+    const idea = await postAs("OCFrogRun add a double jump", poster);
+    expect(boostCreatorPubkey(db, idea.id, poster.toPublicKey().toString())).toBe(builderPubkey);
+    // A post outside the cook still pays its own author.
+    const outside = await postAs("an ordinary post", poster);
+    expect(boostCreatorPubkey(db, outside.id, poster.toPublicKey().toString())).toBe(
+      poster.toPublicKey().toString()
+    );
+  });
+
+  it("only the account that signed the first post can pay to take the cook live", async () => {
+    const builder = PrivateKey.fromRandom();
+    const stranger = PrivateKey.fromRandom();
+    const strangerAddress = stranger.toPublicKey().toAddress().toString();
+    const spawn = await postAs(spawnPostText("FrogRun", ""), builder);
+
+    // A real, paid boost of the right post — but by somebody else.
+    const theirs = recordBoost(spawn.id, strangerAddress);
+    expect(await activate("frogrun", theirs, stranger)).toEqual({
+      ok: false,
+      reason: "not_founder",
+    });
+    expect((await getCookStatus("frogrun"))?.status).toBe("pending");
+
+    // A second `spawn` post for the same name is just a post into the waiting cook.
+    await postAs(spawnPostText("FrogRun", "mine now"), stranger);
+    expect((await getCookStatus("frogrun"))?.payPostId).toBe(spawn.id);
+  });
+
+  it("a cook that is still waiting cannot be forked", async () => {
+    await postAs(spawnPostText("FrogRun", ""));
+    await postAs(forkPostText("FrogSwim", "FrogRun", ""));
+    expect(await getCookStatus("frogswim")).toBeNull();
   });
 
   it("refuses payments that are not a real, own, paid boost of the parent's founding post", async () => {
@@ -191,7 +265,7 @@ describe("cooks — integration", () => {
     // A boost made BEFORE the fork existed cannot be reused.
     const early = recordBoost(founder, forkerAddress);
     db.prepare("UPDATE bootboard SET booted_at = '2026-01-01 00:00:00'").run();
-    await postAs(forkPostText("FrogRun", "Froge", ""));
+    await postAs(forkPostText("FrogRun", "Froge", ""), forker);
     expect(await activate("frogrun", early, forker)).toEqual({ ok: false, reason: "too_old" });
 
     // A boost of some other post.
@@ -222,8 +296,8 @@ describe("cooks — integration", () => {
     const founder = makeParent();
     const forker = PrivateKey.fromRandom();
     const forkerAddress = forker.toPublicKey().toAddress().toString();
-    await postAs(forkPostText("FrogRun", "Froge", ""));
-    await postAs(forkPostText("FrogSwim", "Froge", ""));
+    await postAs(forkPostText("FrogRun", "Froge", ""), forker);
+    await postAs(forkPostText("FrogSwim", "Froge", ""), forker);
 
     const txid = recordBoost(founder, forkerAddress);
     expect(await activate("frogrun", txid, forker)).toEqual({ ok: true });

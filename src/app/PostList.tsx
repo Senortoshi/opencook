@@ -253,6 +253,11 @@ function CookHeader({
         {cook.name}
       </h2>
       {cook.pitch && <p className="mt-1.5 text-[15px] leading-snug text-zinc-300">{cook.pitch}</p>}
+      {cook.builderName && (
+        <p className="mt-1.5 text-[12.5px] text-zinc-500">
+          Built by <span className="text-zinc-300">{cook.builderName}</span>
+        </p>
+      )}
       {cook.lesson && (
         <p className="mt-2 rounded-xl bg-zinc-900 px-3 py-2 text-[13.5px] leading-snug text-zinc-400">
           <span className="font-semibold text-zinc-200">Early, not wrong. </span>

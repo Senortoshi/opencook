@@ -1,7 +1,9 @@
 /**
- * Forks this device started that are still waiting for their payment.
+ * Cooks and forks this device started that are still waiting for their payment.
+ * (The names say "fork" because forks came first; a cook started from nothing
+ * is kept in the same list, with an empty `parentName`.)
  *
- * A fork only goes live once its fee is paid (lib/cooks-db.ts `activateCook`).
+ * A cook or fork only goes live once its fee is paid (lib/cooks-db.ts `activateCook`).
  * Between "I made the fork post" and "the payment went through" the person may
  * close the tab, run out of balance, or lose connection — so the browser keeps
  * a small list in localStorage and the side menu offers to finish each one.
@@ -19,6 +21,7 @@ export const PENDING_FORKS_EVENT = "opencook:pending-forks";
 export interface PendingFork {
   id: string;
   name: string;
+  /** The cook this one forks. Empty for a cook started from nothing. */
   parentName: string;
   /** Set once a payment was broadcast for this fork. Never cleared while pending. */
   payment?: { txid: string; rawTx: string; postId: number };

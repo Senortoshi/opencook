@@ -6,6 +6,7 @@ import {
   forkPostText,
   parseCookPost,
   spawnMessage,
+  spawnPostText,
 } from "./cooks";
 
 describe("cookIdFrom", () => {
@@ -92,6 +93,39 @@ describe("forkPostText + cookTagFor + spawnMessage", () => {
     // A parent whose display name has a space still round-trips.
     expect(parseCookPost(forkPostText("tbsv2", "tbsv sandbox", ""))?.forkOf).toBe("tbsvsandbox");
     expect(cookTagFor("tbsv sandbox")).toBe("OCtbsvsandbox");
+  });
+
+  it("builds a post that parses back to the same new cook", () => {
+    const text = spawnPostText("FrogRun", "  an endless runner  ");
+    expect(text).toBe("OCFrogRun spawn\nan endless runner");
+    expect(parseCookPost(text)).toEqual({
+      cookId: "frogrun",
+      name: "FrogRun",
+      spawn: true,
+      pitch: "an endless runner",
+    });
+    expect(parseCookPost(spawnPostText("tbsv2", ""))).toEqual({
+      cookId: "tbsv2",
+      name: "tbsv2",
+      spawn: true,
+      pitch: "",
+    });
+  });
+
+  it("only a first line that is exactly `OC<name> spawn` starts a cook", () => {
+    // An ordinary post that merely begins with those words is just a post.
+    for (const text of [
+      "OCfrogrun spawn rate is too high",
+      "OCfrogrun spawns soon",
+      "OCfrogrun SPAWN",
+      "OCfrogrun\nspawn",
+      "hello OCfrogrun spawn",
+    ]) {
+      expect(parseCookPost(text)?.spawn).toBeUndefined();
+    }
+    // A reserved or unusable name is never a cook.
+    expect(parseCookPost("OCopencook spawn")).toBeNull();
+    expect(parseCookPost("OCab spawn")).toBeNull();
   });
 
   it("pins the payment message", () => {

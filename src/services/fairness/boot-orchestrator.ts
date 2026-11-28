@@ -13,6 +13,7 @@ import {
 } from "@/services/bsv/wallet";
 import { buildSplitTransaction } from "./boot-payment";
 import { FAIRNESS_CONFIG } from "./config";
+import { boostCreatorPubkey } from "./creator";
 import { getBootPrice, getBootPriceForUser } from "./pricing";
 import { calculateSplit } from "./split";
 import { calculateWeights } from "./weights";
@@ -104,11 +105,13 @@ export async function executeBoot(
   // 4. Calculate contribution weights
   const weights = calculateWeights(db);
 
-  // 5. Derive boosted post creator's address from their pubkey
+  // 5. Who gets the creator share: the post's author, or inside a cook that
+  //    has a builder, that builder (creator.ts). Derive their address.
+  const creatorPubkey = boostCreatorPubkey(db, post.id, post.pubkey);
   let creatorAddress: string;
   try {
     const { PublicKey } = await import("@bsv/sdk");
-    creatorAddress = PublicKey.fromString(post.pubkey).toAddress().toString();
+    creatorAddress = PublicKey.fromString(creatorPubkey).toAddress().toString();
   } catch {
     return {
       success: false,
@@ -209,7 +212,7 @@ export async function executeBoot(
   let split: ReturnType<typeof calculateSplit> | null = null;
 
   if (platformAddress) {
-    split = calculateSplit(actualPrice, post.pubkey, creatorAddress, platformAddress, weights);
+    split = calculateSplit(actualPrice, creatorPubkey, creatorAddress, platformAddress, weights);
     recipientCount = split.recipientCount;
 
     // 7. Build and broadcast the BSV split transaction

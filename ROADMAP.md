@@ -369,7 +369,7 @@ Direction for the account itself (design only). One wallet interface (BRC-100-sh
 ## Phase 7: The Recursive Model — PLANNED
 
 - [ ] Phone shell for cooks (branch `feature/spawn-projects`, owner sign-off pending) — built 2026-11-21: side menu, 48px header, one-line Bootboard (slice 1); post rows + boot button (slice 2). Remaining: wallet sheet, welcome message, compose pill (needs an owner call — conflicts with the settled Ask AI pill decision), real-device pass.
-- [ ] Post-to-project spawning
+- [ ] Post-to-project spawning — cooks (browse + post), forks and starting a cook are built on `feature/spawn-projects` (2026-11-21 → 11-28), with the creator share inside a cook going to its builder. Owner sign-off and a money-path audit pending. Deploy blockers: the fee is still the boost price, a waiting cook holds its name for free, a fork of one of the first hand-filed cooks pays a hand-chosen post. See DECISIONS "Built: the builder gets the creator share, and a cook can be started".
 - [ ] Template system for new instances
 - [ ] Yours Wallet integration via @1sat/connect for power users
 

@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { broadcastTx } from "@/services/bsv/broadcast";
 import { getServerAddress } from "@/services/bsv/wallet";
 import { FAIRNESS_CONFIG } from "@/services/fairness/config";
+import { boostCreatorPubkey } from "@/services/fairness/creator";
 
 interface BootConfirmBody {
   postId: number;
@@ -220,10 +221,14 @@ export async function POST(req: NextRequest) {
   // boot mutates bootboard → weights; a new post moves the price), and a
   // mismatch-reject would 400 an ALREADY-BROADCAST tx → the client retries →
   // a NEW txid double-pays (the replay guard at the top is txid-only).
+  // The creator is only used to LABEL the matching on-chain output as the
+  // creator share in the ledger. Same rule as the quote in /api/boot-shares:
+  // the post's author, or inside a cook that has a builder, that builder.
+  const creatorPubkey = boostCreatorPubkey(db, post.id, post.pubkey);
   let creatorAddress: string;
   try {
     const { PublicKey } = await import("@bsv/sdk");
-    creatorAddress = PublicKey.fromString(post.pubkey).toAddress().toString();
+    creatorAddress = PublicKey.fromString(creatorPubkey).toAddress().toString();
   } catch {
     return NextResponse.json({ error: "Invalid creator pubkey" }, { status: 422 });
   }
@@ -275,7 +280,7 @@ export async function POST(req: NextRequest) {
           address,
           sats: v.sats,
           payoutType: "boost_bonus",
-          recipientPubkey: post.pubkey as string,
+          recipientPubkey: creatorPubkey,
         };
       }
       return { address, sats: v.sats, payoutType: "pool_share", recipientPubkey: "" };

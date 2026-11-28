@@ -329,7 +329,7 @@ export async function activateFork(
   } catch {
     return { ok: false, reason: "invalid_signature" };
   }
-  return activateCook(db, { cookId, txid: cleanTxid, payerAddress });
+  return activateCook(db, { cookId, txid: cleanTxid, payerAddress, payerPubkey: pubkey });
 }
 
 /**

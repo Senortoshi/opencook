@@ -24,9 +24,11 @@ interface SideMenuProps {
   /** New posts per cook since this device last opened it. */
   cookUnread: Record<string, number>;
   onOpenCook: (cook: Cook) => void;
-  /** Forks this device started that still wait for their payment. */
+  /** Cooks and forks this device started that still wait for their payment. */
   pendingForks: PendingFork[];
   onResumeFork: (fork: PendingFork) => void;
+  /** Open the "Start a cook" screen (it does its own sign-in check). */
+  onStartCook: () => void;
   /** Open the feed at a post found by search. */
   onOpenPost: (post: Post) => void;
 }
@@ -55,6 +57,7 @@ export function SideMenu({
   onOpenCook,
   pendingForks,
   onResumeFork,
+  onStartCook,
   onOpenPost,
 }: SideMenuProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -285,7 +288,7 @@ export function SideMenu({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15.5px]">{fork.name}</span>
                       <span className="block truncate text-[12.5px] text-zinc-500">
-                        Fork of {fork.parentName} · not live yet
+                        {fork.parentName ? `Fork of ${fork.parentName} · ` : ""}not live yet
                       </span>
                     </span>
                     <span className="shrink-0 text-[12.5px] font-medium text-amber-400">
@@ -296,41 +299,46 @@ export function SideMenu({
               </>
             )}
 
-            {cooks.length > 0 && (
-              <>
-                <span className="block px-2.5 pb-1.5 pt-4 text-[13px] text-zinc-500">Cooks</span>
-                {cooks.map((cook) => {
-                  const unread = cookUnread[cook.id] ?? 0;
-                  const selected = activeCookId === cook.id;
-                  return (
-                    <button
-                      key={cook.id}
-                      type="button"
-                      onClick={() => go(() => onOpenCook(cook))}
-                      aria-current={selected ? "page" : undefined}
-                      className={`${row} mt-0.5 ${selected ? "bg-zinc-900" : ""}`}
+            <span className="flex items-center justify-between px-2.5 pb-1.5 pt-4">
+              <span className="text-[13px] text-zinc-500">Cooks</span>
+              <button
+                type="button"
+                onClick={() => go(onStartCook)}
+                className="-my-2 -mr-1.5 rounded-full px-2 py-2 text-[13px] font-medium text-amber-400 transition-colors hover:text-amber-300"
+              >
+                Start a cook
+              </button>
+            </span>
+            {cooks.map((cook) => {
+              const unread = cookUnread[cook.id] ?? 0;
+              const selected = activeCookId === cook.id;
+              return (
+                <button
+                  key={cook.id}
+                  type="button"
+                  onClick={() => go(() => onOpenCook(cook))}
+                  aria-current={selected ? "page" : undefined}
+                  className={`${row} mt-0.5 ${selected ? "bg-zinc-900" : ""}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block truncate text-[15.5px] ${unread > 0 ? "font-semibold" : ""}`}
                     >
-                      <span className="min-w-0 flex-1">
-                        <span
-                          className={`block truncate text-[15.5px] ${unread > 0 ? "font-semibold" : ""}`}
-                        >
-                          {cook.name}
-                        </span>
-                        <span className="block truncate text-[12.5px] text-zinc-500">
-                          {cook.parentName ? `Fork of ${cook.parentName} · ` : ""}
-                          {cook.postCount} {cook.postCount === 1 ? "post" : "posts"}
-                        </span>
-                      </span>
-                      {unread > 0 && (
-                        <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-amber-500 px-1.5 text-xs font-semibold tabular-nums leading-none text-black">
-                          {unread}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </>
-            )}
+                      {cook.name}
+                    </span>
+                    <span className="block truncate text-[12.5px] text-zinc-500">
+                      {cook.parentName ? `Fork of ${cook.parentName} · ` : ""}
+                      {cook.postCount} {cook.postCount === 1 ? "post" : "posts"}
+                    </span>
+                  </span>
+                  {unread > 0 && (
+                    <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-amber-500 px-1.5 text-xs font-semibold tabular-nums leading-none text-black">
+                      {unread}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
         )}
       </aside>

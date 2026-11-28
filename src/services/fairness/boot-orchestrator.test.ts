@@ -1,6 +1,7 @@
 import { PrivateKey } from "@bsv/sdk";
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ensureCookTables } from "@/lib/cooks-db";
 import { getBalance, getServerAddress, isServerSpendDisabled } from "@/services/bsv/wallet";
 import { executeBoot } from "./boot-orchestrator";
 import { buildSplitTransaction } from "./boot-payment";
@@ -31,6 +32,7 @@ function createTestDb() {
     id INTEGER PRIMARY KEY AUTOINCREMENT, boot_event_id INTEGER NOT NULL, recipient_pubkey TEXT NOT NULL,
     recipient_address TEXT NOT NULL, amount_sats INTEGER NOT NULL, payout_type TEXT NOT NULL, txid TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  ensureCookTables(db);
   return db;
 }
 
@@ -99,6 +101,35 @@ describe("executeBoot — free-boot idempotency (Step 8)", () => {
     // Step 9: the booter is threaded into the on-chain audit record (3rd arg).
     // 4th arg is the post's content_id (undefined here — this test post has none).
     expect(buildSplitTransaction).toHaveBeenCalledWith(expect.anything(), 1, booter, undefined);
+  });
+
+  it("inside a cook with a builder, the creator share goes to the builder", async () => {
+    const builderKey = PrivateKey.fromRandom();
+    const builderPubkey = builderKey.toPublicKey().toString();
+    const first = db
+      .prepare("INSERT INTO posts (content, author_name, pubkey) VALUES (?, ?, ?)")
+      .run("OCfrogrun spawn", "anon_builder", builderPubkey).lastInsertRowid as number;
+    db.prepare(
+      "INSERT INTO cooks (id, name, founder_post_id, status, activation_txid) VALUES ('frogrun', 'FrogRun', ?, 'live', ?)"
+    ).run(first, "c".repeat(64));
+    // Post 1 (by `creatorPubkey`) is an idea posted into the builder's cook.
+    db.prepare("INSERT INTO cook_posts (post_id, cook_id) VALUES (1, 'frogrun')").run();
+    vi.mocked(buildSplitTransaction).mockResolvedValue({
+      status: "success",
+      txid: "a".repeat(64),
+    });
+
+    const result = await executeBoot(db, 1, booter, "anon_booter");
+
+    expect(result.success).toBe(true);
+    const split = vi.mocked(buildSplitTransaction).mock.calls[0][0];
+    expect(split.creatorBonus.pubkey).toBe(builderPubkey);
+    expect(split.creatorBonus.address).toBe(builderKey.toPublicKey().toAddress().toString());
+    // The recorded creator-share payout names the builder too.
+    const bonus = db
+      .prepare("SELECT recipient_pubkey FROM payouts WHERE payout_type = 'boost_bonus'")
+      .all() as { recipient_pubkey: string }[];
+    expect(bonus.map((b) => b.recipient_pubkey)).toEqual([builderPubkey]);
   });
 
   it("refuses a free boot when the server wallet is unconfigured — no grant burned, no phantom boot (Finding 4)", async () => {

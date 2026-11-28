@@ -2,6 +2,16 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-11-28 — Inside a cook the 15% goes to its builder; a cook can be started
+
+- **Category:** feature, money path (who receives the creator share). On `feature/spawn-projects`. **Unaudited, owner sign-off pending, not deployed.**
+- **Files:** new `src/services/fairness/creator.ts` (+test) — `boostCreatorPubkey`, the one place that picks who gets the 15%; `src/app/api/boot-shares/route.ts`, `src/services/fairness/boot-orchestrator.ts`, `src/app/api/boot-confirm/route.ts` (label only) now read it. `src/lib/cooks.ts` (+test) — the `OC<name> spawn` post and `spawnPostText`. `src/lib/cooks-db.ts` — a spawn post creates a waiting cook; only a live cook can be forked; `activateCook` takes the payment only from the account that signed the cook's first post (`not_founder`); the pay post for a cook started from nothing is its own first post; `builderName` on listed cooks. `src/app/actions.ts` (passes the payer's key through), `src/types/index.ts`, `src/lib/pending-forks.ts` (comments), `src/components/ForkModal.tsx` (also the Start a cook screen), `src/app/SideMenu.tsx` ("Start a cook"), `src/app/Feed.tsx`, `src/app/PostList.tsx` ("Built by" in a cook's header), tests in `src/app/cooks.integration.test.ts` and `src/services/fairness/boot-orchestrator.test.ts`.
+- **Not touched:** `split.ts`, `weights.ts`, `pricing.ts`, `client-boot.ts`, `useBoot.ts`, `fork-pay.ts`, the percentages, the conservation floor in boot-confirm.
+- **Verified:** `tsc --noEmit` clean; Biome clean on the changed files; 262 unit and 57 integration tests pass; the Start a cook screen rendered at 390x844 in headless Chrome on a scratch copy of the seed database. **Not done:** no cook started or forked with a real payment; no real-phone check; no audit.
+- **Still open (deploy blockers, in DECISIONS):** the fee is the boost price; a waiting cook holds its name for free; a fork of one of the first 13 cooks pays a hand-chosen post; which payment took which cook live is not written on-chain.
+- **Left alone:** the parked GitHub reader, `network.ts` and the `.env.example` / `.gitignore` edits are still uncommitted. Putting the build on the contributor's domain is still waiting on a hosting choice.
+- **Next:** the fee amount (needs `/api/boot-shares` to quote a stated amount and `activateCook` to check it), then the name-holding fix.
+
 ## 2026-11-21 — Rule: sessions end with a push to the fork, conversations included
 
 - **Category:** process / tooling. No app code changed.
