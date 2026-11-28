@@ -337,6 +337,8 @@ export function selectUtxos(
  * @param onStatus   - Optional callback for status updates ("sending" | "retrying")
  * @param postCid    - Chain-reproducible id of the boosted post (see
  *   lib/content-id.ts); echoed into the boot audit record as post_cid.
+ * @param cook       - Only when this boost pays the fee to start or fork a cook:
+ *   that cook's id, written into the boot audit record (lib/boot-audit.ts).
  */
 export async function clientSideBoot(
   wif: string,
@@ -345,7 +347,8 @@ export async function clientSideBoot(
   shares: BootShare[],
   bootPriceSats: number,
   onStatus?: (status: "sending" | "retrying") => void,
-  postCid?: string
+  postCid?: string,
+  cook?: string
 ): Promise<ClientBootResult> {
   // ── Validate inputs ─────────────────────────────────────
   const validationError = validateShares(shares, bootPriceSats);
@@ -364,7 +367,8 @@ export async function clientSideBoot(
       shares,
       bootPriceSats,
       onStatus,
-      postCid
+      postCid,
+      cook
     );
   } finally {
     release();
@@ -381,7 +385,8 @@ async function _clientSideBootInner(
   shares: BootShare[],
   bootPriceSats: number,
   onStatus?: (status: "sending" | "retrying") => void,
-  postCid?: string
+  postCid?: string,
+  cook?: string
 ): Promise<ClientBootResult> {
   try {
     const { Transaction, PrivateKey, P2PKH, Script, OP, SatoshisPerKilobyte } = await getBsvSdk();
@@ -508,6 +513,7 @@ async function _clientSideBootInner(
       funded: "booter",
       total: bootPriceSats,
       postCid,
+      cook,
     });
     opReturnScript.writeBin(Array.from(new TextEncoder().encode(auditPayload)));
 

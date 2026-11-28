@@ -29,6 +29,10 @@ export interface BootAuditInput {
   // reconstructable from the chain alone. Omitted when undefined (mirrors
   // recipients/formula_version). Existing `post_id` is retained unchanged.
   postCid?: string;
+  // Set ONLY on the boost that pays the fee to start or fork a cook: the id of
+  // that cook. It is what lets anyone read "this payment took this cook live"
+  // from the chain alone (lib/cook-payment.ts reads it back). Omitted otherwise.
+  cook?: string;
 }
 
 export function bootAuditPayload(input: BootAuditInput): string {
@@ -41,5 +45,6 @@ export function bootAuditPayload(input: BootAuditInput): string {
   if (input.recipients !== undefined) body.recipients = input.recipients;
   if (input.formulaVersion !== undefined) body.formula_version = input.formulaVersion;
   if (input.postCid !== undefined) body.post_cid = input.postCid;
+  if (input.cook !== undefined) body.cook = input.cook;
   return onchainRecord("boot_split", body);
 }

@@ -19,6 +19,8 @@ type Step =
   | { name: "working"; label: string }
   | { name: "live"; cookId: string; cookName: string }
   | { name: "needs_funds"; fork: PendingFork }
+  /** Someone else's payment took the name first. `paid`: this device's payment had already gone out. */
+  | { name: "taken"; cookName: string; paid: boolean }
   | { name: "stuck"; fork: PendingFork; paid: boolean; message: string };
 
 interface ForkModalProps {
@@ -26,10 +28,10 @@ interface ForkModalProps {
    * The cook being forked. Leave out (with no `resume`) to START A NEW COOK
    * from nothing.
    */
-  parent?: { id: string; name: string; founderPostId: number | null };
+  parent?: { id: string; name: string; builderName?: string | null };
   /** A cook or fork this device already made that is still waiting for its payment. */
   resume?: PendingFork;
-  /** The current boost price in sats — the fee for now. */
+  /** The fee to start or fork a cook, in sats (from the server). */
   feeSats: number;
   onClose: () => void;
   /** The fork is live: open it. */
@@ -51,10 +53,11 @@ function notifyPending(): void {
  *   1. a signed post — "OC<new> spawn" for a new cook, "OC<new> fork of
  *      OC<parent>" for a fork. It is the permanent, public claim, and its
  *      signer becomes the cook's builder;
- *   2. the fee — an ordinary paid boost (of the new cook's own first post, or
- *      of the parent's founding post for a fork), split the way every boost is.
+ *   2. the fee — an ordinary paid boost at the cook fee (of the post the server
+ *      names for this claim), split the way every boost is.
  * The cook is NOT live until (2) goes through. If it doesn't, it waits in the
- * side menu and can be finished later without paying twice.
+ * side menu and can be finished later without paying twice. The post alone
+ * does not hold the name: the first one PAID for gets it.
  *
  * Shell mirrors `SignInModal`. Starts with `requireIdentity()` (Hard Rule 7).
  */
@@ -86,6 +89,7 @@ export function ForkModal({
   const busy = step.name === "working";
   const money = (sats: number) =>
     isGoat ? `${sats.toLocaleString()} sats` : satsToDollars(sats, bsvPrice);
+  const feeLabel = feeSats > 0 ? money(feeSats) : "…";
   const parentName = parent?.name ?? resume?.parentName ?? "";
 
   useEffect(() => {
@@ -104,14 +108,18 @@ export function ForkModal({
   async function pay(fork: PendingFork): Promise<void> {
     if (!requireIdentity() || !identity) return;
     set({ name: "working", label: fork.payment ? "Finishing…" : "Paying…" });
-    const status = await getCookStatus(fork.id).catch(() => null);
+    const status = await getCookStatus(fork.id, identity.pubkey).catch(() => null);
     if (status?.status === "live") {
       removePendingFork(window.localStorage, fork.id);
       notifyPending();
-      set({ name: "live", cookId: fork.id, cookName: fork.name });
+      set(
+        status.yours
+          ? { name: "live", cookId: fork.id, cookName: fork.name }
+          : { name: "taken", cookName: fork.name, paid: !!fork.payment }
+      );
       return;
     }
-    if (!status || status.payPostId === null) {
+    if (!status || status.payPostId === null || status.claimPostId === null) {
       set({
         name: "stuck",
         fork,
@@ -121,20 +129,35 @@ export function ForkModal({
       return;
     }
     const { payForFork } = await import("@/services/bsv/fork-pay");
-    const result = await payForFork(identity, fork, status.payPostId, window.localStorage, {
-      activateFork,
-      onStatus: (s) => set({ name: "working", label: s === "paying" ? "Paying…" : "Finishing…" }),
-    });
+    const result = await payForFork(
+      identity,
+      fork,
+      { payPostId: status.payPostId, claimPostId: status.claimPostId },
+      window.localStorage,
+      {
+        activateFork,
+        onStatus: (s) => set({ name: "working", label: s === "paying" ? "Paying…" : "Finishing…" }),
+      }
+    );
     notifyPending();
     if (result.status === "live") {
       set({ name: "live", cookId: fork.id, cookName: fork.name });
+    } else if (
+      result.status === "name_taken" ||
+      (result.status === "paid_not_live" && result.reason === "name_taken")
+    ) {
+      removePendingFork(window.localStorage, fork.id);
+      notifyPending();
+      set({ name: "taken", cookName: fork.name, paid: result.status === "paid_not_live" });
     } else if (result.status === "needs_funds") {
       onFundNeeded(identity.address, result.balance, result.fee);
       set({ name: "needs_funds", fork });
     } else if (result.status === "paid_not_live") {
+      // Keep the payment on the fork held by this screen, so "Finish" re-sends
+      // THIS payment even if the browser's storage refused to save it.
       set({
         name: "stuck",
-        fork,
+        fork: { ...fork, payment: result.payment },
         paid: true,
         message: "Your payment went out, but the last step didn't finish.",
       });
@@ -152,10 +175,6 @@ export function ForkModal({
       setError(checked.reason);
       return;
     }
-    if (parent && parent.founderPostId === null) {
-      setError("This cook has no posts yet, so there is nobody to pay.");
-      return;
-    }
     const content = normalizePostContent(
       parent ? forkPostText(name.trim(), parent.name, pitch) : spawnPostText(name.trim(), pitch)
     );
@@ -165,9 +184,22 @@ export function ForkModal({
     }
     set({ name: "working", label: parent ? "Posting your fork…" : "Posting your cook…" });
     try {
-      if (await getCookStatus(checked.id)) {
+      const existing = await getCookStatus(checked.id, identity.pubkey);
+      if (existing?.status === "live") {
         set({ name: "form" });
         setError("That name is taken. Pick another.");
+        return;
+      }
+      if (existing) {
+        // This account already posted for this name: pay for that post, don't post again.
+        const waitingFork: PendingFork = {
+          id: checked.id,
+          name: existing.name,
+          parentName: existing.parentName ?? "",
+        };
+        addPendingFork(window.localStorage, waitingFork);
+        notifyPending();
+        await pay(waitingFork);
         return;
       }
       const signed = await sign(content);
@@ -296,13 +328,13 @@ export function ForkModal({
                 <div className="rounded-xl border border-zinc-800 bg-black/40 px-3 py-2.5 space-y-1.5">
                   <div className="flex justify-between font-semibold text-white tabular-nums">
                     <span>{parent ? "Fork fee" : "Fee to start"}</span>
-                    <span>{money(feeSats)}</span>
+                    <span>{feeLabel}</span>
                   </div>
                   <p className="text-xs text-zinc-500 leading-snug">
-                    {parent
-                      ? `Paid straight to the people who came before you: whoever built ${parent.name}, and the contributors.`
+                    {parent?.builderName
+                      ? `Paid straight to the people who came before you: ${parent.builderName}, who built ${parent.name}, and the contributors.`
                       : "Paid straight to the contributors, like any boost. Part of it comes back to you as the builder."}{" "}
-                    Nobody holds it in between. It goes live when the payment goes through, not
+                    Nobody holds it in between. The name is yours once the payment goes through, not
                     before, and from then on you are its builder.
                   </p>
                 </div>
@@ -318,7 +350,7 @@ export function ForkModal({
                   <button
                     type="button"
                     onClick={handleFork}
-                    disabled={!name.trim()}
+                    disabled={!name.trim() || feeSats <= 0}
                     className="flex-1 rounded-xl bg-amber-500 py-2.5 text-sm font-semibold text-black hover:bg-amber-400 transition-colors disabled:opacity-40 disabled:hover:bg-amber-500"
                   >
                     {parent ? "Pay and fork" : "Pay and start"}
@@ -346,6 +378,24 @@ export function ForkModal({
               </>
             )}
 
+            {step.name === "taken" && (
+              <>
+                <p className="text-white font-semibold">{step.cookName} is taken.</p>
+                <p className="text-zinc-400">
+                  {step.paid
+                    ? "Someone else's payment for this name got there just before yours. Your payment went to the contributors and can't be undone."
+                    : "Someone else paid for this name first. You were not charged."}
+                </p>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full rounded-xl border border-zinc-700 py-2.5 text-sm text-zinc-300 hover:bg-zinc-900 transition-colors"
+                >
+                  Close
+                </button>
+              </>
+            )}
+
             {waiting && (
               <>
                 <p className="text-white font-semibold">
@@ -353,7 +403,7 @@ export function ForkModal({
                 </p>
                 <p className="text-zinc-400">
                   {step.name === "needs_funds"
-                    ? `You need ${money(feeSats)} plus a small network fee. Add funds, then finish here.`
+                    ? `You need ${feeLabel} plus a small network fee. Add funds, then finish here.`
                     : (step.name === "stuck" ? step.message : "") ||
                       "Its first post is saved. It goes live once the fee is paid."}
                 </p>
@@ -373,7 +423,7 @@ export function ForkModal({
                     onClick={() => pay(waiting)}
                     className="flex-1 rounded-xl bg-amber-500 py-2.5 text-sm font-semibold text-black hover:bg-amber-400 transition-colors"
                   >
-                    {step.name === "stuck" && step.paid ? "Finish" : `Pay ${money(feeSats)}`}
+                    {step.name === "stuck" && step.paid ? "Finish" : `Pay ${feeLabel}`}
                   </button>
                 </div>
               </>

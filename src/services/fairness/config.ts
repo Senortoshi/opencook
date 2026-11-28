@@ -3,6 +3,16 @@
  * Phase 1: hardcoded. Phase 2+: AI agent suggests/adjusts within ranges.
  */
 
+/**
+ * The fee to start or fork a cook, in sats (env `COOK_FEE_SATS`). The plan says
+ * 1 BSV; the owner has not fixed the number, so it is a setting. Anything that
+ * is not a whole number of at least the boost floor falls back to 1 BSV.
+ */
+function cookFeeFromEnv(raw: string | undefined): number {
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 1_000 ? value : 100_000_000;
+}
+
 export const FAIRNESS_CONFIG = {
   platformCut: 0.05,
   creatorBonus: 0.15,
@@ -36,6 +46,8 @@ export const FAIRNESS_CONFIG = {
   // the money path.
   launchTs: process.env.LAUNCH_TS ?? "2999-01-01 00:00:00",
   freeBootsPerUser: 15,
+  // Fee to start or fork a cook. Paid as an ordinary boost, split like one.
+  cookFeeSats: cookFeeFromEnv(process.env.COOK_FEE_SATS),
   // Server-wallet ops threshold (Phase 2 Build B): emit a low-balance alert when
   // the server wallet's spendable balance drops below this, so the operator can
   // top up BEFORE free boots start routing to paid.

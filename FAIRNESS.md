@@ -65,6 +65,10 @@ The boosted creator also gets their normal pool share on top of the bonus.
 
 The split itself does not change: 5% platform, 15% creator bonus, 80% pool. What changes is who the 15% goes to when the boosted post is inside a cook that has a builder: it goes to the **builder** (the account whose signed, paid post started the cook), not to the boosted post's author. The post's author is paid by the pool like every other contributor. Posts outside a cook, and posts inside one of the first hand-filed cooks (which have no builder), pay the post's author as before. One function decides this, `src/services/fairness/creator.ts` `boostCreatorPubkey`, used by both boost paths. See DECISIONS.md "Built: the builder gets the creator share, and a cook can be started".
 
+### The fee to start or fork a cook (BUILT 2026-11-28 ON A BRANCH — owner sign-off and audit pending, not deployed)
+
+Starting a cook, or forking one, costs a fee: `cookFeeSats` in `src/services/fairness/config.ts` (env `COOK_FEE_SATS`, default 1 BSV; the owner has not fixed the amount). It is paid as one ordinary boost and split by the same formula as every boost: 5% platform, 15% creator bonus, 80% pool. Nobody holds it. Who gets the 15%: for a fork of a cook that has a builder, that builder; otherwise the payer themself (the fee boosts their own first post). The server signs the quote it gives the payer and later checks the payment against that signed quote (`src/lib/cook-quote.ts`), so a payment cannot be refused because shares moved in between. See DECISIONS.md "Built: a real fee, names that cannot be held for free, and the payment written on-chain".
+
 ### Free vs Paid Boots
 
 Free boots and paid boots run through the same split mechanism, but at different price points.

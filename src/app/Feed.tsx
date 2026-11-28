@@ -18,7 +18,14 @@ import { loadPendingForks, PENDING_FORKS_EVENT, type PendingFork } from "@/lib/p
 import { MAX_POST_LENGTH } from "@/lib/post-content";
 import { timeAgo } from "@/lib/utils";
 import type { BootboardData, Cook, Post } from "@/types";
-import { getCookPosts, getCooks, getForwardPosts, getOlderPosts, getOldestPosts } from "./actions";
+import {
+  getCookFee,
+  getCookPosts,
+  getCooks,
+  getForwardPosts,
+  getOlderPosts,
+  getOldestPosts,
+} from "./actions";
 import { Bootboard } from "./Bootboard";
 import { FundAddress } from "./FundAddress";
 import { Header } from "./Header";
@@ -85,6 +92,15 @@ function FeedContent({
   const [agentHighlight, setAgentHighlight] = useState(false);
   // Default to floor price and 0 free boots — corrected from server once identity loads.
   const [bootPrice, setBootPrice] = useState(1000);
+  // Fee to start or fork a cook (server setting). 0 until it is known.
+  const [cookFee, setCookFee] = useState(0);
+  // Price the deposit screen measures against when it was opened for a cook fee.
+  const [fundPrice, setFundPrice] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    getCookFee()
+      .then(setCookFee)
+      .catch(() => {});
+  }, []);
   const [freeBootsRemaining, setFreeBootsRemaining] = useState(0);
   const [showFundModal, setShowFundModal] = useState(false);
   const [showFairness, setShowFairness] = useState(false);
@@ -843,7 +859,7 @@ function FeedContent({
         <ForkModal
           parent={forkTarget.parent}
           resume={forkTarget.resume}
-          feeSats={bootPrice}
+          feeSats={cookFee}
           onClose={() => setForkTarget(null)}
           onLive={(cookId) => {
             setForkTarget(null);
@@ -853,6 +869,7 @@ function FeedContent({
             setUserAddress(address);
             setUserBalance(balance);
             setFundFee(fee);
+            setFundPrice(cookFee || undefined);
             setShowFundModal(true);
           }}
         />
@@ -861,13 +878,14 @@ function FeedContent({
       {showFundModal && userAddress && (
         <FundAddress
           address={userAddress}
-          bootPrice={bootPrice}
+          bootPrice={fundPrice ?? bootPrice}
           balance={userBalance}
           fee={fundFee}
           onClose={() => {
             setShowFundModal(false);
             setUserBalance(undefined);
             setFundFee(undefined);
+            setFundPrice(undefined);
           }}
           onSecure={requestSaveRecovery}
         />

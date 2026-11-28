@@ -1,12 +1,15 @@
 /**
  * Cooks — storage. SERVER-ONLY (takes a better-sqlite3 handle).
  *
- * Two tables, both a rebuildable INDEX over what is already on-chain in post
- * text (see lib/cooks.ts), never a source of truth for money:
- *   - `cooks`       one row per cook: its id (normalized tag), display name,
- *                   optional pitch / link / lesson, the cook it forked from,
- *                   and the post that founded it.
+ * Three tables, all a rebuildable INDEX over what is already on-chain (post
+ * text, see lib/cooks.ts, and paid boosts), never a source of truth for money:
+ *   - `cooks`       one row per LIVE cook: its id (normalized tag), display
+ *                   name, optional pitch / link / lesson, the cook it forked
+ *                   from, the post that founded it, and the payment that took
+ *                   it live.
  *   - `cook_posts`  which cook a post is filed under (a post is in at most one).
+ *   - `cook_claims` signed spawn / fork posts not paid for yet. A claim holds
+ *                   nothing; the first one PAID gets the name.
  *
  * Deliberately NOT here: any payout or split. Nothing in this file moves or
  * assigns money. Who receives the creator share of a boost inside a cook is
@@ -15,6 +18,7 @@
 
 import { COOK_SEEDS, CURATED_BEFORE } from "@/data/cooks-seed";
 import type { Cook, Post } from "@/types";
+import type { CookQuote } from "./cook-quote";
 import { cookIdFrom, parseCookPost } from "./cooks";
 import { normalizePubkey } from "./pubkey";
 
@@ -63,6 +67,39 @@ export function ensureCookTables(db: Db): void {
     )
   `);
   db.exec("CREATE INDEX IF NOT EXISTS idx_cook_posts_cook ON cook_posts(cook_id, post_id)");
+  // A CLAIM is a signed spawn or fork post that has not been paid for. It holds
+  // nothing: any number of accounts can claim the same name, and the name goes
+  // to the first claim that is paid (`activateCook`). Keyed by the claiming post.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cook_claims (
+      post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+      cook_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      pitch TEXT,
+      parent_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_cook_claims_cook ON cook_claims(cook_id, post_id)");
+  // An earlier shape kept an unpaid cook as a `pending` row in `cooks`, which
+  // held its name. Move any such rows to claims; `cooks` holds live cooks only.
+  const pending = db.prepare("SELECT COUNT(*) AS n FROM cooks WHERE status = 'pending'").get() as {
+    n: number;
+  };
+  if (pending.n > 0) {
+    db.transaction(() => {
+      db.exec(`
+        INSERT OR IGNORE INTO cook_claims (post_id, cook_id, name, pitch, parent_id, created_at)
+        SELECT founder_post_id, id, name, pitch, parent_id, created_at FROM cooks
+        WHERE status = 'pending' AND founder_post_id IS NOT NULL
+          AND founder_post_id IN (SELECT id FROM posts)
+      `);
+      db.exec(
+        "DELETE FROM cook_posts WHERE cook_id IN (SELECT id FROM cooks WHERE status = 'pending')"
+      );
+      db.exec("DELETE FROM cooks WHERE status = 'pending'");
+    })();
+  }
 }
 
 /**
@@ -98,56 +135,38 @@ export function seedCooks(db: Db): number {
 }
 
 /**
- * File a NEW post by the tag at the start of its text, creating the cook when
- * the post is a valid fork (`OCnew fork of OCparent`) or a valid start
- * (`OCnew spawn`). Call inside the same transaction that inserts the post.
- * Returns what happened, for tests.
+ * File a NEW post by the tag at the start of its text. Call inside the same
+ * transaction that inserts the post. Returns what happened, for tests.
  *
- * A new cook or fork is created PENDING and goes live only once paid for.
- *
- * Any other tag for a cook that does not exist files nothing.
+ *  - The cook is live: the post is filed into it.
+ *  - The cook is not live and the post is a valid fork (`OCnew fork of
+ *    OCparent`, parent live) or a valid start (`OCnew spawn`): the post is
+ *    recorded as a CLAIM on that name. A claim holds nothing and creates no
+ *    cook. The cook exists only once a claim is paid for (`activateCook`).
+ *  - Any other tag for a cook that is not live files nothing.
  */
 export function fileNewPost(
   db: Db,
   postId: number,
   content: string
-): { cookId: string; created: boolean } | null {
+): { cookId: string; claimed: boolean } | null {
   const parsed = parseCookPost(content);
   if (!parsed) return null;
-  const exists = (id: string) => !!db.prepare("SELECT 1 FROM cooks WHERE id = ?").get(id);
+  const live = (id: string) =>
+    db.prepare("SELECT 1 FROM cooks WHERE id = ? AND status = 'live'").get(id) !== undefined;
 
-  let created = false;
-  if (!exists(parsed.cookId)) {
-    // PENDING: not listed, no feed, until a payment is executed (see `activateCook`).
-    const add = db.prepare(
-      "INSERT INTO cooks (id, name, kind, pitch, parent_id, founder_post_id, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')"
+  if (live(parsed.cookId)) {
+    db.prepare("INSERT OR IGNORE INTO cook_posts (post_id, cook_id) VALUES (?, ?)").run(
+      postId,
+      parsed.cookId
     );
-    if (parsed.forkOf) {
-      // Only a cook that is live can be forked.
-      const parent = db
-        .prepare("SELECT name FROM cooks WHERE id = ? AND status = 'live'")
-        .get(parsed.forkOf) as { name: string } | undefined;
-      if (!parent) return null;
-      add.run(
-        parsed.cookId,
-        parsed.name,
-        `Fork of ${parent.name}`,
-        parsed.pitch || null,
-        parsed.forkOf,
-        postId
-      );
-    } else if (parsed.spawn) {
-      add.run(parsed.cookId, parsed.name, "Cook", parsed.pitch || null, null, postId);
-    } else {
-      return null;
-    }
-    created = true;
+    return { cookId: parsed.cookId, claimed: false };
   }
-  db.prepare("INSERT OR IGNORE INTO cook_posts (post_id, cook_id) VALUES (?, ?)").run(
-    postId,
-    parsed.cookId
-  );
-  return { cookId: parsed.cookId, created };
+  if (parsed.forkOf ? !live(parsed.forkOf) : !parsed.spawn) return null;
+  db.prepare(
+    "INSERT OR IGNORE INTO cook_claims (post_id, cook_id, name, pitch, parent_id) VALUES (?, ?, ?, ?, ?)"
+  ).run(postId, parsed.cookId, parsed.name, parsed.pitch || null, parsed.forkOf ?? null);
+  return { cookId: parsed.cookId, claimed: true };
 }
 
 interface CookRow {
@@ -238,44 +257,164 @@ export interface CookStatus {
   status: "live" | "pending";
   parentId: string | null;
   parentName: string | null;
-  /**
-   * The post the payment must boost: the PARENT's founding post for a fork,
-   * the cook's own first post for a cook started from nothing.
-   */
+  /** Waiting only: the post the fee must boost (see `CookClaim.payPostId`). */
   payPostId: number | null;
+  /** Waiting only: the asker's own claiming post. */
+  claimPostId: number | null;
+  /** Live: the asker is its builder. Waiting: always true (it is the asker's own claim). */
+  yours: boolean;
 }
 
-/** One cook's status (live or still waiting for payment). Null if unknown. */
-export function cookStatus(db: Db, cookId: string): CookStatus | null {
+export interface CookClaim {
+  /** The signed spawn or fork post. Its signer becomes the builder if it is paid. */
+  postId: number;
+  cookId: string;
+  name: string;
+  pitch: string | null;
+  parentId: string | null;
+  parentName: string | null;
+  /** The claiming post's signer. */
+  pubkey: string | null;
+  createdAt: string;
+  /**
+   * The post the fee must boost. A fork of a cook that HAS a builder boosts
+   * that cook's first post, so its builder receives the creator share. Every
+   * other claim (a new cook, or a fork of a cook nobody paid to start) boosts
+   * the claim's own post. The hand-filed list of first cooks never picks who
+   * is paid.
+   */
+  payPostId: number;
+}
+
+const CLAIM_SELECT = `
+  SELECT cl.post_id, cl.cook_id, cl.name, cl.pitch, cl.parent_id, cl.created_at,
+    parent.name AS parent_name, p.pubkey AS pubkey,
+    CASE WHEN parent.activation_txid IS NOT NULL AND parent.founder_post_id IS NOT NULL
+      THEN parent.founder_post_id ELSE cl.post_id END AS pay_post_id
+  FROM cook_claims cl
+  JOIN posts p ON p.id = cl.post_id
+  LEFT JOIN cooks parent ON parent.id = cl.parent_id AND parent.status = 'live'
+`;
+
+interface ClaimRow {
+  post_id: number;
+  cook_id: string;
+  name: string;
+  pitch: string | null;
+  parent_id: string | null;
+  created_at: string;
+  parent_name: string | null;
+  pubkey: string | null;
+  pay_post_id: number;
+}
+
+function toClaim(row: ClaimRow): CookClaim {
+  return {
+    postId: row.post_id,
+    cookId: row.cook_id,
+    name: row.name,
+    pitch: row.pitch,
+    parentId: row.parent_id,
+    parentName: row.parent_name,
+    pubkey: row.pubkey,
+    createdAt: row.created_at,
+    payPostId: row.pay_post_id,
+  };
+}
+
+/** One claim, by its claiming post. Null if there is none. */
+export function cookClaim(db: Db, claimPostId: number): CookClaim | null {
+  const row = db.prepare(`${CLAIM_SELECT} WHERE cl.post_id = ?`).get(claimPostId) as
+    | ClaimRow
+    | undefined;
+  return row ? toClaim(row) : null;
+}
+
+/** Every claim on a name, oldest first. */
+function claimsOn(db: Db, cookId: string): CookClaim[] {
+  const rows = db
+    .prepare(`${CLAIM_SELECT} WHERE cl.cook_id = ? ORDER BY cl.post_id`)
+    .all(cookId) as ClaimRow[];
+  return rows.map(toClaim);
+}
+
+/** Is there a live cook with this id? */
+export function isCookLive(db: Db, cookId: string): boolean {
+  return (
+    db.prepare("SELECT 1 FROM cooks WHERE id = ? AND status = 'live'").get(cookId) !== undefined
+  );
+}
+
+/**
+ * One cook's status as seen by `pubkey`: live, or the asker's own claim still
+ * waiting for its payment. Null when the name is free as far as the asker is
+ * concerned (other people's unpaid claims do not hold it).
+ */
+export function cookStatus(db: Db, cookId: string, pubkey?: string | null): CookStatus | null {
   const id = cookIdFrom(cookId);
   if (!id) return null;
+  const asker = normalizePubkey(pubkey);
   const row = db
     .prepare(`
-      SELECT c.id, c.name, c.status, c.parent_id, parent.name AS parent_name,
-        CASE WHEN c.parent_id IS NULL THEN c.founder_post_id ELSE parent.founder_post_id END
-          AS pay_post_id
-      FROM cooks c LEFT JOIN cooks parent ON parent.id = c.parent_id
-      WHERE c.id = ?
+      SELECT c.id, c.name, c.parent_id, c.activation_txid, parent.name AS parent_name,
+        founder.pubkey AS founder_pubkey
+      FROM cooks c
+      LEFT JOIN cooks parent ON parent.id = c.parent_id
+      LEFT JOIN posts founder ON founder.id = c.founder_post_id
+      WHERE c.id = ? AND c.status = 'live'
     `)
     .get(id) as
     | {
         id: string;
         name: string;
-        status: string;
         parent_id: string | null;
+        activation_txid: string | null;
         parent_name: string | null;
-        pay_post_id: number | null;
+        founder_pubkey: string | null;
       }
     | undefined;
-  if (!row) return null;
+  if (row) {
+    return {
+      id: row.id,
+      name: row.name,
+      status: "live",
+      parentId: row.parent_id,
+      parentName: row.parent_name,
+      payPostId: null,
+      claimPostId: null,
+      yours:
+        asker !== null &&
+        row.activation_txid !== null &&
+        normalizePubkey(row.founder_pubkey) === asker,
+    };
+  }
+  if (!asker) return null;
+  const mine = claimsOn(db, id).find((c) => normalizePubkey(c.pubkey) === asker);
+  if (!mine) return null;
   return {
-    id: row.id,
-    name: row.name,
-    status: row.status === "live" ? "live" : "pending",
-    parentId: row.parent_id,
-    parentName: row.parent_name,
-    payPostId: row.pay_post_id,
+    id,
+    name: mine.name,
+    status: "pending",
+    parentId: mine.parentId,
+    parentName: mine.parentName,
+    payPostId: mine.payPostId,
+    claimPostId: mine.postId,
+    yours: true,
   };
+}
+
+/** What `activateCook` needs to know about the payment, read from its raw transaction. */
+export interface CookPaymentProof {
+  /** Every output of the payment (address null for anything that isn't pay-to-address). */
+  outputs: { address: string | null; sats: number }[];
+  /** The cook named in the payment's own on-chain record (lib/cook-payment.ts). */
+  recordCook: string | null;
+  /** The address that record says made the payment. */
+  recordBooter: string | null;
+  /** The post that record says was boosted. */
+  recordPostId: number | null;
+  /** The fee quote. The CALLER has already verified the server signed it (lib/cook-quote.ts). */
+  quote: CookQuote;
 }
 
 export type ActivateResult =
@@ -284,95 +423,130 @@ export type ActivateResult =
       ok: false;
       reason:
         | "unknown_cook"
+        | "name_taken"
         | "no_payment"
+        | "not_founder"
         | "wrong_post"
         | "wrong_payer"
-        | "not_founder"
         | "not_paid"
         | "too_old"
+        | "wrong_quote"
+        | "not_named"
+        | "underpaid"
         | "used";
     };
 
 /**
- * Take a pending cook or fork live — only against a RECORDED, PAID boost.
+ * Take a claimed cook or fork live — only against a RECORDED, PAID fee.
  *
  * `txid` must be a boost that `/api/boot-confirm` already verified and
  * recorded (so the money really moved), and:
- *   - it boosted the right post: the PARENT cook's founding post for a fork,
- *     the cook's own first post for a cook started from nothing;
- *   - it was paid by `payerAddress` — the caller has already verified that this
- *     address signed `spawnMessage(cookId, txid)`;
- *   - the payer is the account that signed the cook's first post
- *     (`payerPubkey`). One account claims, pays and becomes the cook's BUILDER,
- *     so who the builder is can be read from the chain: the signer of the
- *     spawn or fork post;
- *   - it was a paid boost, not a server-funded free one;
- *   - it happened after the fork was created (an old boost can't be reused);
- *   - it has not already taken another fork live (unique index).
- * Already-live is success, so a retry after a dropped response is harmless.
+ *   - the name is still free. The first claim that is paid gets it; an unpaid
+ *     claim never held it;
+ *   - the payer (`payerPubkey`; the caller has verified this key signed
+ *     `spawnMessage(cookId, txid)`) is the account that signed the claiming
+ *     post. One account claims, pays and becomes the cook's BUILDER, so who
+ *     the builder is can be read from the chain: the signer of the spawn or
+ *     fork post;
+ *   - the payment's own on-chain record names that same account as its payer
+ *     and the right post (`CookClaim.payPostId`). Both are read from the
+ *     transaction, NOT from what was registered with the server:
+ *     `/api/boot-confirm` takes the post and the booster from whoever submits
+ *     the transaction first, so a stranger who races to register someone
+ *     else's broadcast payment (under their own name, or against another
+ *     post) must not be able to strand it;
+ *   - it was a paid boost, not a server-funded free one, made after the claim;
+ *   - it paid the FEE: every share of the quote the server signed for this
+ *     claim is present in the transaction's outputs;
+ *   - the payment's own on-chain record names this cook, so the link between
+ *     payment and cook can be read from the chain;
+ *   - it has not already taken another cook live (unique index).
+ * Asking again with the same payment after it worked is success, so a retry
+ * after a dropped response is harmless.
  */
 export function activateCook(
   db: Db,
-  input: { cookId: string; txid: string; payerAddress: string; payerPubkey: string }
-): ActivateResult {
-  const cook = db
-    .prepare(`
-      SELECT c.id, c.status, c.created_at, c.activation_txid,
-        CASE WHEN c.parent_id IS NULL THEN c.founder_post_id ELSE parent.founder_post_id END
-          AS pay_post_id,
-        founder.pubkey AS founder_pubkey
-      FROM cooks c
-      LEFT JOIN cooks parent ON parent.id = c.parent_id
-      LEFT JOIN posts founder ON founder.id = c.founder_post_id
-      WHERE c.id = ?
-    `)
-    .get(input.cookId) as
-    | {
-        id: string;
-        status: string;
-        created_at: string;
-        activation_txid: string | null;
-        pay_post_id: number | null;
-        founder_pubkey: string | null;
-      }
-    | undefined;
-  if (!cook) return { ok: false, reason: "unknown_cook" };
-  if (cook.status === "live") {
-    return cook.activation_txid === null || cook.activation_txid === input.txid
-      ? { ok: true }
-      : { ok: false, reason: "used" };
+  input: {
+    cookId: string;
+    txid: string;
+    payerAddress: string;
+    payerPubkey: string;
+    proof: CookPaymentProof;
   }
+): ActivateResult {
+  const live = db
+    .prepare("SELECT activation_txid FROM cooks WHERE id = ? AND status = 'live'")
+    .get(input.cookId) as { activation_txid: string | null } | undefined;
+  if (live) {
+    return live.activation_txid === input.txid ? { ok: true } : { ok: false, reason: "name_taken" };
+  }
+
+  const claims = claimsOn(db, input.cookId);
+  if (claims.length === 0) return { ok: false, reason: "unknown_cook" };
+  const payer = normalizePubkey(input.payerPubkey);
+  const mine = claims.filter((c) => payer !== null && normalizePubkey(c.pubkey) === payer);
+  if (mine.length === 0) return { ok: false, reason: "not_founder" };
 
   const boost = db
     .prepare(`
-      SELECT b.post_id, b.boosted_by, b.is_free, b.booted_at
+      SELECT b.is_free, b.booted_at
       FROM payouts py JOIN bootboard b ON b.id = py.boot_event_id
       WHERE py.txid = ? LIMIT 1
     `)
-    .get(input.txid) as
-    | { post_id: number; boosted_by: string; is_free: number; booted_at: string }
-    | undefined;
+    .get(input.txid) as { is_free: number; booted_at: string } | undefined;
   if (!boost) return { ok: false, reason: "no_payment" };
-  if (cook.pay_post_id === null || boost.post_id !== cook.pay_post_id) {
-    return { ok: false, reason: "wrong_post" };
+
+  const { quote, outputs, recordCook, recordBooter, recordPostId } = input.proof;
+  const claim = mine.find((c) => c.postId === quote.claimPostId);
+  if (!claim || quote.cookId !== input.cookId) return { ok: false, reason: "wrong_quote" };
+  // A fork needs its parent to still be there.
+  if (claim.parentId !== null && claim.parentName === null) {
+    return { ok: false, reason: "unknown_cook" };
   }
-  if (boost.boosted_by !== input.payerAddress) return { ok: false, reason: "wrong_payer" };
-  const founder = normalizePubkey(cook.founder_pubkey);
-  if (!founder || founder !== normalizePubkey(input.payerPubkey)) {
-    return { ok: false, reason: "not_founder" };
-  }
+  if (recordPostId !== claim.payPostId) return { ok: false, reason: "wrong_post" };
+  if (quote.payPostId !== claim.payPostId) return { ok: false, reason: "wrong_quote" };
+  if (recordBooter !== input.payerAddress) return { ok: false, reason: "wrong_payer" };
   if (boost.is_free !== 0) return { ok: false, reason: "not_paid" };
-  if (boost.booted_at < cook.created_at) return { ok: false, reason: "too_old" };
+  if (boost.booted_at < claim.createdAt) return { ok: false, reason: "too_old" };
+  if (recordCook !== input.cookId) return { ok: false, reason: "not_named" };
+
+  // The fee: everyone the quote names was paid at least what it says.
+  const paid = new Map<string, number>();
+  for (const out of outputs) {
+    if (out.address) paid.set(out.address, (paid.get(out.address) ?? 0) + out.sats);
+  }
+  const owed = new Map<string, number>();
+  for (const share of quote.shares) {
+    owed.set(share.address, (owed.get(share.address) ?? 0) + share.sats);
+  }
+  for (const [address, sats] of owed) {
+    if ((paid.get(address) ?? 0) < sats) return { ok: false, reason: "underpaid" };
+  }
 
   try {
-    const changed = db
-      .prepare(
-        "UPDATE cooks SET status = 'live', activation_txid = ? WHERE id = ? AND status = 'pending'"
-      )
-      .run(input.txid, cook.id).changes;
-    return changed === 1 ? { ok: true } : { ok: false, reason: "used" };
+    db.transaction(() => {
+      db.prepare(
+        "INSERT INTO cooks (id, name, kind, pitch, parent_id, founder_post_id, status, activation_txid) VALUES (?, ?, ?, ?, ?, ?, 'live', ?)"
+      ).run(
+        claim.cookId,
+        claim.name,
+        claim.parentName ? `Fork of ${claim.parentName}` : "Cook",
+        claim.pitch,
+        claim.parentId,
+        claim.postId,
+        input.txid
+      );
+      db.prepare("INSERT OR IGNORE INTO cook_posts (post_id, cook_id) VALUES (?, ?)").run(
+        claim.postId,
+        claim.cookId
+      );
+    })();
+    return { ok: true };
   } catch {
-    // Unique index: this payment already took another cook live.
-    return { ok: false, reason: "used" };
+    // Either someone else's payment took the name first (primary key), or this
+    // payment already took another cook live (unique index).
+    return isCookLive(db, input.cookId)
+      ? { ok: false, reason: "name_taken" }
+      : { ok: false, reason: "used" };
   }
 }

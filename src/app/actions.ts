@@ -3,6 +3,8 @@
 import { headers } from "next/headers";
 import { screenContent } from "@/lib/content-filter";
 import { contentId } from "@/lib/content-id";
+import { readCookPayment } from "@/lib/cook-payment";
+import { cookQuoteSecret, isCookQuote, verifyCookQuote } from "@/lib/cook-quote";
 import { spawnMessage } from "@/lib/cooks";
 import {
   activateCook,
@@ -29,6 +31,7 @@ import {
   recordDailySpend,
 } from "@/lib/server-spend-budget";
 import { generateAnonName } from "@/lib/utils";
+import { FAIRNESS_CONFIG } from "@/services/fairness/config";
 
 async function getBsvSdk() {
   const { PublicKey, Signature } = await import("@bsv/sdk");
@@ -280,26 +283,46 @@ export async function getCookPosts(cookId: string): Promise<Post[]> {
   return cookPosts(db, cookId);
 }
 
-/** Is this cook live, or a fork still waiting for its payment? Read-only. */
-export async function getCookStatus(cookId: string): Promise<CookStatus | null> {
+/**
+ * Is this cook live, or is it the asker's own claim still waiting for its
+ * payment? Null when the name is free for the asker. Read-only.
+ */
+export async function getCookStatus(cookId: string, pubkey?: string): Promise<CookStatus | null> {
   if (typeof cookId !== "string" || cookId.length > 64) return null;
-  return cookStatus(db, cookId);
+  return cookStatus(db, cookId, typeof pubkey === "string" ? pubkey : null);
+}
+
+/** The fee to start or fork a cook, in sats. Read-only. */
+export async function getCookFee(): Promise<number> {
+  return FAIRNESS_CONFIG.cookFeeSats;
+}
+
+/** What the browser sends with a fee payment so it can be checked. */
+export interface CookFeeProof {
+  /** The payment's raw transaction (public once broadcast). */
+  rawTx: string;
+  /** The quote the server signed: who is paid what. */
+  quote: unknown;
+  /** The server's signature over that quote. */
+  token: string;
 }
 
 /**
- * Take a pending fork live once its payment is executed.
+ * Take a claimed cook or fork live once its fee is paid.
  *
- * The payment is an ordinary PAID boost of the parent cook's founding post,
- * already verified and recorded by `/api/boot-confirm`. Here the payer proves
- * the payment is meant for THIS fork by signing `spawn:<cookId>:<txid>` with
- * the key that paid; the address is DERIVED from the verified pubkey, never
- * taken from the client. No money moves in this action.
+ * The payment is an ordinary PAID boost, already verified and recorded by
+ * `/api/boot-confirm`. Here the payer proves the payment is meant for THIS
+ * cook by signing `spawn:<cookId>:<txid>` with the key that paid; the address
+ * is DERIVED from the verified pubkey, never taken from the client. The fee
+ * itself is checked from the payment's own raw transaction against the quote
+ * the server signed for it (`proof`). No money moves in this action.
  */
 export async function activateFork(
   cookId: string,
   txid: string,
   payerPubkey: string,
-  signature: string
+  signature: string,
+  proof: CookFeeProof
 ): Promise<{ ok: boolean; reason?: string }> {
   if (
     typeof cookId !== "string" ||
@@ -307,10 +330,17 @@ export async function activateFork(
     typeof txid !== "string" ||
     !/^[0-9a-fA-F]{64}$/.test(txid) ||
     typeof signature !== "string" ||
-    !/^[0-9a-fA-F]{16,200}$/.test(signature)
+    !/^[0-9a-fA-F]{16,200}$/.test(signature) ||
+    !proof ||
+    typeof proof !== "object" ||
+    typeof proof.rawTx !== "string" ||
+    proof.rawTx.length > 2_000_000 ||
+    !/^(?:[0-9a-fA-F]{2})+$/.test(proof.rawTx) ||
+    !isCookQuote(proof.quote)
   ) {
     return { ok: false, reason: "bad_input" };
   }
+  const quote = proof.quote;
   const pubkey = normalizePubkey(payerPubkey);
   if (!pubkey) return { ok: false, reason: "bad_input" };
   const rl = rateLimit(`activateFork:${pubkey}`, { limit: 20, windowMs: 60_000 });
@@ -329,7 +359,27 @@ export async function activateFork(
   } catch {
     return { ok: false, reason: "invalid_signature" };
   }
-  return activateCook(db, { cookId, txid: cleanTxid, payerAddress, payerPubkey: pubkey });
+  // The quote must be one this server signed, and the transaction must be the
+  // recorded payment itself (it hashes to `txid`).
+  const secret = cookQuoteSecret();
+  if (!secret) return { ok: false, reason: "not_configured" };
+  if (!verifyCookQuote(quote, proof.token, secret)) return { ok: false, reason: "wrong_quote" };
+  const payment = await readCookPayment(proof.rawTx, cleanTxid);
+  if (!payment) return { ok: false, reason: "bad_input" };
+
+  return activateCook(db, {
+    cookId,
+    txid: cleanTxid,
+    payerAddress,
+    payerPubkey: pubkey,
+    proof: {
+      outputs: payment.outputs,
+      recordCook: payment.recordCook,
+      recordBooter: payment.recordBooter,
+      recordPostId: payment.recordPostId,
+      quote,
+    },
+  });
 }
 
 /**

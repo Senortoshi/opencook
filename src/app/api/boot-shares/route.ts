@@ -1,7 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { cookQuoteSecret } from "@/lib/cook-quote";
+import { cookIdFrom } from "@/lib/cooks";
 import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { getServerAddress } from "@/services/bsv/wallet";
+import { quoteCookFee } from "@/services/fairness/cook-fee";
 import { boostCreatorPubkey } from "@/services/fairness/creator";
 import { getBootPrice, getBootPriceForUser } from "@/services/fairness/pricing";
 import { calculateSplit } from "@/services/fairness/split";
@@ -41,6 +44,42 @@ export async function GET(req: NextRequest) {
   const platformAddress = getServerAddress();
   if (!platformAddress) {
     return NextResponse.json({ error: "Server wallet not configured" }, { status: 503 });
+  }
+
+  // The fee to start or fork a cook: the same split at the cook fee, never
+  // free, signed so the payment can be checked against it later
+  // (services/fairness/cook-fee.ts). `claim` is the caller's own spawn / fork
+  // post; which post the fee boosts is decided by that claim, and `postId`
+  // must agree with it.
+  const cookParam = searchParams.get("cook");
+  if (cookParam !== null) {
+    const cookId = cookIdFrom(cookParam);
+    const claimPostId = parseInt(searchParams.get("claim") ?? "", 10);
+    const secret = cookQuoteSecret();
+    if (!cookId || !Number.isInteger(claimPostId) || claimPostId <= 0) {
+      return NextResponse.json({ error: "Invalid cook or claim" }, { status: 400 });
+    }
+    if (!secret) {
+      return NextResponse.json({ error: "Server wallet not configured" }, { status: 503 });
+    }
+    const quoted = await quoteCookFee(db, { cookId, claimPostId, platformAddress, secret });
+    if (!quoted.ok) {
+      return quoted.reason === "name_taken"
+        ? NextResponse.json({ error: "That name is taken", code: "NAME_TAKEN" }, { status: 409 })
+        : NextResponse.json({ error: "Nothing to pay for", code: quoted.reason }, { status: 404 });
+    }
+    if (quoted.quote.payPostId !== postId) {
+      return NextResponse.json({ error: "Wrong post for this cook" }, { status: 400 });
+    }
+    return NextResponse.json({
+      bootPrice: quoted.quote.total,
+      isFree: false,
+      freeRemaining: 0,
+      shares: quoted.shares,
+      postCid: quoted.postCid,
+      claimPostId: quoted.quote.claimPostId,
+      quote: quoted.token,
+    });
   }
 
   // Dynamic price — base price always needed even if this boot is free (server pays it)

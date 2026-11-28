@@ -1,10 +1,12 @@
 /**
- * Integration tests for cooks: the first cooks, filing posts by tag, forking,
- * and "a fork does not go live until its payment is executed".
- * In-memory SQLite; on-chain logging and the server wallet are mocked.
+ * Integration tests for cooks: the first cooks, filing posts by tag, starting
+ * and forking a cook, and "a cook is not live, and holds no name, until its fee
+ * is paid".
+ * In-memory SQLite; on-chain logging and the server wallet are mocked. Fee
+ * payments are real transactions (built here, never broadcast).
  */
 
-import { PrivateKey } from "@bsv/sdk";
+import { P2PKH, PrivateKey, Script, Transaction, UnlockingScript } from "@bsv/sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/bsv/onchain", () => ({
@@ -25,11 +27,24 @@ vi.mock("next/headers", () => ({
 }));
 
 import { COOK_SEEDS } from "@/data/cooks-seed";
+import { bootAuditPayload } from "@/lib/boot-audit";
+import { type CookQuote, cookQuoteSecret } from "@/lib/cook-quote";
 import { forkPostText, spawnMessage, spawnPostText } from "@/lib/cooks";
-import { seedCooks } from "@/lib/cooks-db";
+import { ensureCookTables, seedCooks } from "@/lib/cooks-db";
 import { db } from "@/lib/db";
+import { FAIRNESS_CONFIG } from "@/services/fairness/config";
+import { quoteCookFee } from "@/services/fairness/cook-fee";
 import { boostCreatorPubkey } from "@/services/fairness/creator";
 import { activateFork, createPost, getCookPosts, getCookStatus, getCooks } from "./actions";
+
+// The quote is signed with a secret derived from the server wallet key. A
+// throwaway key made here; the wallet itself stays mocked.
+process.env.BSV_SERVER_WIF = PrivateKey.fromRandom().toWif();
+const PLATFORM = PrivateKey.fromRandom().toPublicKey().toAddress().toString();
+const FEE = FAIRNESS_CONFIG.cookFeeSats;
+
+const pubkeyOf = (key: PrivateKey) => key.toPublicKey().toString();
+const addressOf = (key: PrivateKey) => key.toPublicKey().toAddress().toString();
 
 function sign(key: PrivateKey, message: string): string {
   return key.sign(Array.from(new TextEncoder().encode(message))).toDER("hex") as string;
@@ -49,32 +64,112 @@ async function postAs(content: string, key = PrivateKey.fromRandom()) {
   return { result, id: row.id };
 }
 
-let txCounter = 0;
-/** Record a boost the way /api/boot-confirm does: a bootboard row plus payouts under one txid. */
-function recordBoost(postId: number, payerAddress: string, opts: { free?: boolean } = {}): string {
-  txCounter++;
-  const txid = txCounter.toString(16).padStart(64, "0");
-  const boot = db
-    .prepare(
-      "INSERT INTO bootboard (post_id, boosted_by, boosted_by_name, is_free) VALUES (?,?,?,?)"
-    )
-    .run(postId, payerAddress, "anon_pay", opts.free ? 1 : 0);
-  db.prepare(
-    "INSERT INTO payouts (boot_event_id, recipient_pubkey, recipient_address, amount_sats, payout_type, txid) VALUES (?,?,?,?,?,?)"
-  ).run(boot.lastInsertRowid, "pk", "1Recipient", 1000, "pool_share", txid);
-  return txid;
+interface Payment {
+  txid: string;
+  rawTx: string;
+  quote: CookQuote;
+  token: string;
 }
 
-function activate(cookId: string, txid: string, payer: PrivateKey, signer = payer) {
+let txCounter = 0;
+/**
+ * Pay the fee for `payer`'s claim on `cookId`: ask for the signed quote, build
+ * the real transaction a browser would (one output per share plus the on-chain
+ * record naming the cook), and record it the way /api/boot-confirm does.
+ * The options bend one thing at a time, for the refusal tests.
+ */
+async function payFee(
+  cookId: string,
+  payer: PrivateKey,
+  opts: {
+    /** Change the outputs actually paid. */
+    outputs?: (shares: { address: string; sats: number }[]) => { address: string; sats: number }[];
+    /** The cook written into the payment's record (null = none). */
+    recordCook?: string | null;
+    /** Register the boost with the server against this post instead of the right one. */
+    boostPostId?: number;
+    /** The post written into the payment's record, instead of the right one. */
+    recordPostId?: number;
+    /** Register the boost with the server under this address instead of the payer's. */
+    boostedBy?: string;
+    /** The payer written into the payment's record, instead of the real one. */
+    recordBooter?: string;
+    free?: boolean;
+    /** Do not record the boost at all. */
+    unrecorded?: boolean;
+  } = {}
+): Promise<Payment> {
+  const status = await getCookStatus(cookId, pubkeyOf(payer));
+  if (!status || status.claimPostId === null) throw new Error(`no claim on ${cookId}`);
+  const quoted = await quoteCookFee(db, {
+    cookId,
+    claimPostId: status.claimPostId,
+    platformAddress: PLATFORM,
+    secret: cookQuoteSecret() as string,
+  });
+  if (!quoted.ok) throw new Error(`no quote: ${quoted.reason}`);
+
+  txCounter++;
+  const tx = new Transaction();
+  tx.addInput({
+    sourceTXID: txCounter.toString(16).padStart(64, "0"),
+    sourceOutputIndex: 0,
+    unlockingScript: new UnlockingScript(),
+    sequence: 0xffffffff,
+  });
+  const paid = opts.outputs ? opts.outputs(quoted.quote.shares) : quoted.quote.shares;
+  for (const share of paid) {
+    tx.addOutput({ lockingScript: new P2PKH().lock(share.address), satoshis: share.sats });
+  }
+  const record = new Script();
+  record.writeOpCode(0x00);
+  record.writeOpCode(0x6a);
+  record.writeBin(
+    Array.from(
+      new TextEncoder().encode(
+        bootAuditPayload({
+          postId: opts.recordPostId ?? quoted.quote.payPostId,
+          booter: opts.recordBooter ?? addressOf(payer),
+          funded: "booter",
+          total: quoted.quote.total,
+          postCid: quoted.postCid,
+          cook: opts.recordCook === undefined ? cookId : (opts.recordCook ?? undefined),
+        })
+      )
+    )
+  );
+  tx.addOutput({ lockingScript: record, satoshis: 0 });
+  const txid = tx.id("hex") as string;
+
+  if (!opts.unrecorded) {
+    const boot = db
+      .prepare(
+        "INSERT INTO bootboard (post_id, boosted_by, boosted_by_name, is_free) VALUES (?,?,?,?)"
+      )
+      .run(
+        opts.boostPostId ?? quoted.quote.payPostId,
+        opts.boostedBy ?? addressOf(payer),
+        "anon_pay",
+        opts.free ? 1 : 0
+      );
+    db.prepare(
+      "INSERT INTO payouts (boot_event_id, recipient_pubkey, recipient_address, amount_sats, payout_type, txid) VALUES (?,?,?,?,?,?)"
+    ).run(boot.lastInsertRowid, "platform", PLATFORM, 1, "platform", txid);
+  }
+  return { txid, rawTx: tx.toHex(), quote: quoted.quote, token: quoted.token };
+}
+
+function activate(cookId: string, payment: Payment, payer: PrivateKey, signer = payer) {
   return activateFork(
     cookId,
-    txid,
-    payer.toPublicKey().toString(),
-    sign(signer, spawnMessage(cookId, txid))
+    payment.txid,
+    pubkeyOf(payer),
+    sign(signer, spawnMessage(cookId, payment.txid)),
+    { rawTx: payment.rawTx, quote: payment.quote, token: payment.token }
   );
 }
 
-/** A live parent cook with one founding post. */
+/** One of the first cooks: filed by hand, nobody paid to start it, so it has no builder. */
 function makeParent(): number {
   const founder = db
     .prepare(
@@ -88,9 +183,17 @@ function makeParent(): number {
   return founder;
 }
 
+/** Start a cook the real way: claim it and pay for it. Returns its first post. */
+async function startCook(name: string, builder: PrivateKey): Promise<number> {
+  const spawn = await postAs(spawnPostText(name, ""), builder);
+  const id = name.toLowerCase();
+  expect(await activate(id, await payFee(id, builder), builder)).toEqual({ ok: true });
+  return spawn.id;
+}
+
 describe("cooks — integration", () => {
   beforeEach(() => {
-    for (const table of ["payouts", "bootboard", "cook_posts", "cooks", "posts"]) {
+    for (const table of ["payouts", "bootboard", "cook_posts", "cook_claims", "cooks", "posts"]) {
       db.exec(`DELETE FROM ${table}`);
     }
     vi.clearAllMocks();
@@ -145,50 +248,12 @@ describe("cooks — integration", () => {
     expect(await getCookStatus("brandnew")).toBeNull();
   });
 
-  it("a fork is created waiting, is not listed, and goes live only once paid", async () => {
-    const founder = makeParent();
-    const forker = PrivateKey.fromRandom();
-    const forkerAddress = forker.toPublicKey().toAddress().toString();
-
-    await postAs(forkPostText("FrogRun", "Froge", "an endless runner"), forker);
-    expect(await getCookStatus("frogrun")).toEqual({
-      id: "frogrun",
-      name: "FrogRun",
-      status: "pending",
-      parentId: "froge",
-      parentName: "Froge",
-      payPostId: founder,
-    });
-    expect((await getCooks()).map((c) => c.id)).toEqual(["froge"]); // not listed yet
-
-    // No payment recorded → stays waiting.
-    expect(await activate("frogrun", "f".repeat(64), forker)).toEqual({
-      ok: false,
-      reason: "no_payment",
-    });
-
-    const txid = recordBoost(founder, forkerAddress);
-    expect(await activate("frogrun", txid, forker)).toEqual({ ok: true });
-    expect((await getCookStatus("frogrun"))?.status).toBe("live");
-
-    const cooks = await getCooks();
-    expect(cooks.map((c) => c.id)).toEqual(["frogrun", "froge"]);
-    expect(cooks[0]).toMatchObject({ kind: "Fork of Froge", parentId: "froge", postCount: 1 });
-    expect(cooks[0].pitch).toBe("an endless runner");
-    // The forker is the fork's builder; the hand-made parent has none.
-    expect(cooks[0].builderName).toMatch(/^anon_/);
-    expect(cooks[1].builderName).toBeNull();
-    // Asking again after a dropped reply is harmless.
-    expect(await activate("frogrun", txid, forker)).toEqual({ ok: true });
-  });
-
-  it("a new cook is started with `OC<name> spawn`, and is live only once its signer pays", async () => {
+  it("a new cook is claimed with `OC<name> spawn`, and exists only once its signer pays the fee", async () => {
     const builder = PrivateKey.fromRandom();
-    const builderAddress = builder.toPublicKey().toAddress().toString();
-    const builderPubkey = builder.toPublicKey().toString();
+    const builderPubkey = pubkeyOf(builder);
 
     const spawn = await postAs(spawnPostText("FrogRun", "an endless runner"), builder);
-    expect(await getCookStatus("frogrun")).toEqual({
+    expect(await getCookStatus("frogrun", builderPubkey)).toEqual({
       id: "frogrun",
       name: "FrogRun",
       status: "pending",
@@ -196,15 +261,28 @@ describe("cooks — integration", () => {
       parentName: null,
       // A cook started from nothing is paid for by boosting its own first post.
       payPostId: spawn.id,
+      claimPostId: spawn.id,
+      yours: true,
     });
-    expect(await getCooks()).toEqual([]); // not listed yet
-    expect(await getCookPosts("frogrun")).toHaveLength(1);
+    // An unpaid claim is nothing: not listed, no feed, and the name is free to
+    // anyone who is not the claimer.
+    expect(await getCooks()).toEqual([]);
+    expect(await getCookPosts("frogrun")).toEqual([]);
+    expect(await getCookStatus("frogrun")).toBeNull();
+    expect(await getCookStatus("frogrun", pubkeyOf(PrivateKey.fromRandom()))).toBeNull();
+    // A post tagged for it files nowhere.
+    await postAs("OCFrogRun too early");
+    expect(db.prepare("SELECT COUNT(*) c FROM cook_posts").get()).toEqual({ c: 0 });
 
-    // While it waits there is no builder: a boost pays the post's own author.
-    expect(boostCreatorPubkey(db, spawn.id, builderPubkey)).toBe(builderPubkey);
-
-    const txid = recordBoost(spawn.id, builderAddress);
-    expect(await activate("frogrun", txid, builder)).toEqual({ ok: true });
+    const payment = await payFee("frogrun", builder);
+    // The fee is the cook fee, split like any boost: 5% platform, and with an
+    // empty pool the rest comes back to the signer as creator of their own post.
+    expect(payment.quote.total).toBe(FEE);
+    expect(payment.quote.shares).toEqual([
+      { address: PLATFORM, sats: Math.floor(FEE * 0.05) },
+      { address: addressOf(builder), sats: FEE - Math.floor(FEE * 0.05) },
+    ]);
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
 
     const [cook] = await getCooks();
     expect(cook).toMatchObject({
@@ -212,111 +290,300 @@ describe("cooks — integration", () => {
       kind: "Cook",
       parentId: null,
       pitch: "an endless runner",
+      founderPostId: spawn.id,
       postCount: 1,
     });
     expect(cook.builderName).toMatch(/^anon_/);
+    expect(await getCookStatus("frogrun", builderPubkey)).toMatchObject({
+      status: "live",
+      yours: true,
+    });
+    // Asking again after a dropped reply is harmless.
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
 
     // From now on, a boost of ANYONE's post inside the cook pays its builder.
     const poster = PrivateKey.fromRandom();
     const idea = await postAs("OCFrogRun add a double jump", poster);
-    expect(boostCreatorPubkey(db, idea.id, poster.toPublicKey().toString())).toBe(builderPubkey);
+    expect(boostCreatorPubkey(db, idea.id, pubkeyOf(poster))).toBe(builderPubkey);
     // A post outside the cook still pays its own author.
     const outside = await postAs("an ordinary post", poster);
-    expect(boostCreatorPubkey(db, outside.id, poster.toPublicKey().toString())).toBe(
-      poster.toPublicKey().toString()
-    );
+    expect(boostCreatorPubkey(db, outside.id, pubkeyOf(poster))).toBe(pubkeyOf(poster));
   });
 
-  it("only the account that signed the first post can pay to take the cook live", async () => {
+  it("a claim does not hold the name: the first one PAID for gets it", async () => {
+    const first = PrivateKey.fromRandom();
+    const second = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", "claimed first, never paid"), first);
+    const theirs = await postAs(spawnPostText("FrogRun", "paid first"), second);
+
+    // Both claims stand side by side, each paid for through its own post.
+    expect((await getCookStatus("frogrun", pubkeyOf(second)))?.payPostId).toBe(theirs.id);
+
+    // A payment the first claimer made in the same moment...
+    const late = await payFee("frogrun", first);
+    // ...loses to the one that is taken live first.
+    expect(await activate("frogrun", await payFee("frogrun", second), second)).toEqual({
+      ok: true,
+    });
+    expect(await activate("frogrun", late, first)).toEqual({ ok: false, reason: "name_taken" });
+
+    const [cook] = await getCooks();
+    expect(cook).toMatchObject({ id: "frogrun", founderPostId: theirs.id, pitch: "paid first" });
+    // The first claimer now sees a live cook that is not theirs, and can no
+    // longer get a quote to pay for it.
+    expect(await getCookStatus("frogrun", pubkeyOf(first))).toMatchObject({
+      status: "live",
+      yours: false,
+    });
+    const claim = db
+      .prepare("SELECT MIN(post_id) AS id FROM cook_claims WHERE cook_id = 'frogrun'")
+      .get() as { id: number };
+    expect(
+      await quoteCookFee(db, {
+        cookId: "frogrun",
+        claimPostId: claim.id,
+        platformAddress: PLATFORM,
+        secret: cookQuoteSecret() as string,
+      })
+    ).toEqual({ ok: false, reason: "name_taken" });
+    // A new spawn post for a live name is just a post into that cook.
+    await postAs(spawnPostText("FrogRun", "mine now"), first);
+    expect(await getCookPosts("frogrun")).toHaveLength(2);
+  });
+
+  it("a fork of a cook that has a builder pays that builder", async () => {
+    const builder = PrivateKey.fromRandom();
+    const parentPost = await startCook("Froge", builder);
+    const forker = PrivateKey.fromRandom();
+
+    const fork = await postAs(forkPostText("FrogRun", "Froge", "an endless runner"), forker);
+    expect(await getCookStatus("frogrun", pubkeyOf(forker))).toEqual({
+      id: "frogrun",
+      name: "FrogRun",
+      status: "pending",
+      parentId: "froge",
+      parentName: "Froge",
+      payPostId: parentPost,
+      claimPostId: fork.id,
+      yours: true,
+    });
+    expect((await getCooks()).map((c) => c.id)).toEqual(["froge"]); // not listed yet
+
+    const payment = await payFee("frogrun", forker);
+    // The creator share of the fee goes to the parent's builder.
+    expect(payment.quote.payPostId).toBe(parentPost);
+    expect(payment.quote.shares).toEqual([
+      { address: PLATFORM, sats: Math.floor(FEE * 0.05) },
+      { address: addressOf(builder), sats: FEE - Math.floor(FEE * 0.05) },
+    ]);
+    expect(await activate("frogrun", payment, forker)).toEqual({ ok: true });
+
+    const cooks = await getCooks();
+    expect(cooks.map((c) => c.id)).toEqual(["frogrun", "froge"]);
+    expect(cooks[0]).toMatchObject({
+      kind: "Fork of Froge",
+      parentId: "froge",
+      pitch: "an endless runner",
+      founderPostId: fork.id,
+      postCount: 1,
+    });
+    expect(cooks[0].builderName).toMatch(/^anon_/);
+  });
+
+  it("a fork of one of the first, hand-filed cooks is paid through the fork's own post", async () => {
+    // Nobody paid to start the parent, so the hand-kept list must not decide
+    // who receives the creator share of the fork fee.
+    const founder = makeParent();
+    const forker = PrivateKey.fromRandom();
+    const fork = await postAs(forkPostText("FrogRun", "Froge", ""), forker);
+
+    const status = await getCookStatus("frogrun", pubkeyOf(forker));
+    expect(status?.payPostId).toBe(fork.id);
+    expect(status?.payPostId).not.toBe(founder);
+
+    const payment = await payFee("frogrun", forker);
+    expect(payment.quote.shares.map((s) => s.address)).toEqual([PLATFORM, addressOf(forker)]);
+    expect(await activate("frogrun", payment, forker)).toEqual({ ok: true });
+    const cooks = await getCooks();
+    expect(cooks[0]).toMatchObject({ id: "frogrun", kind: "Fork of Froge", parentId: "froge" });
+    expect(cooks[1].builderName).toBeNull(); // the hand-filed parent still has no builder
+  });
+
+  it("only the account that signed the claim can pay to take the cook live", async () => {
     const builder = PrivateKey.fromRandom();
     const stranger = PrivateKey.fromRandom();
-    const strangerAddress = stranger.toPublicKey().toAddress().toString();
-    const spawn = await postAs(spawnPostText("FrogRun", ""), builder);
+    await postAs(spawnPostText("FrogRun", ""), builder);
 
-    // A real, paid boost of the right post — but by somebody else.
-    const theirs = recordBoost(spawn.id, strangerAddress);
-    expect(await activate("frogrun", theirs, stranger)).toEqual({
+    // The builder's own real payment, pointed at by somebody with no claim.
+    const payment = await payFee("frogrun", builder);
+    expect(await activate("frogrun", payment, stranger)).toEqual({
       ok: false,
       reason: "not_founder",
     });
-    expect((await getCookStatus("frogrun"))?.status).toBe("pending");
-
-    // A second `spawn` post for the same name is just a post into the waiting cook.
-    await postAs(spawnPostText("FrogRun", "mine now"), stranger);
-    expect((await getCookStatus("frogrun"))?.payPostId).toBe(spawn.id);
+    expect(await getCooks()).toEqual([]);
   });
 
-  it("a cook that is still waiting cannot be forked", async () => {
-    await postAs(spawnPostText("FrogRun", ""));
-    await postAs(forkPostText("FrogSwim", "FrogRun", ""));
-    expect(await getCookStatus("frogswim")).toBeNull();
-  });
-
-  it("refuses payments that are not a real, own, paid boost of the parent's founding post", async () => {
-    const founder = makeParent();
-    const other = db
-      .prepare("INSERT INTO posts (content, author_name) VALUES ('another post', 'anon_x')")
-      .run().lastInsertRowid as number;
-    const forker = PrivateKey.fromRandom();
-    const forkerAddress = forker.toPublicKey().toAddress().toString();
+  it("refuses a payment that is not a real, own, paid fee for this claim", async () => {
+    const other = (await postAs("another post")).id;
+    const builder = PrivateKey.fromRandom();
     const stranger = PrivateKey.fromRandom();
-    const strangerAddress = stranger.toPublicKey().toAddress().toString();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const refused = (reason: string) => ({ ok: false, reason });
 
-    // A boost made BEFORE the fork existed cannot be reused.
-    const early = recordBoost(founder, forkerAddress);
-    db.prepare("UPDATE bootboard SET booted_at = '2026-01-01 00:00:00'").run();
-    await postAs(forkPostText("FrogRun", "Froge", ""), forker);
-    expect(await activate("frogrun", early, forker)).toEqual({ ok: false, reason: "too_old" });
-
-    // A boost of some other post.
-    expect(await activate("frogrun", recordBoost(other, forkerAddress), forker)).toEqual({
-      ok: false,
-      reason: "wrong_post",
-    });
+    // Never recorded by /api/boot-confirm.
+    expect(
+      await activate("frogrun", await payFee("frogrun", builder, { unrecorded: true }), builder)
+    ).toEqual(refused("no_payment"));
+    // A boost of some other post (the payment's own record says so).
+    expect(
+      await activate("frogrun", await payFee("frogrun", builder, { recordPostId: other }), builder)
+    ).toEqual(refused("wrong_post"));
     // A server-funded free boost is not a payment.
     expect(
-      await activate("frogrun", recordBoost(founder, forkerAddress, { free: true }), forker)
-    ).toEqual({ ok: false, reason: "not_paid" });
-    // Somebody else's boost: the forker can sign, but did not pay it.
-    const theirs = recordBoost(founder, strangerAddress);
-    expect(await activate("frogrun", theirs, forker)).toEqual({ ok: false, reason: "wrong_payer" });
+      await activate("frogrun", await payFee("frogrun", builder, { free: true }), builder)
+    ).toEqual(refused("not_paid"));
+    // Somebody else's payment (its own record names them): the builder can
+    // sign, but did not pay it.
+    const theirs = await payFee("frogrun", builder, { recordBooter: addressOf(stranger) });
+    expect(await activate("frogrun", theirs, builder)).toEqual(refused("wrong_payer"));
     // Claiming to be the payer without their key.
-    expect(await activate("frogrun", theirs, stranger, forker)).toEqual({
-      ok: false,
-      reason: "invalid_signature",
+    expect(await activate("frogrun", theirs, stranger, builder)).toEqual(
+      refused("invalid_signature")
+    );
+    // A boost made BEFORE the claim existed cannot be reused.
+    const early = await payFee("frogrun", builder);
+    db.prepare("UPDATE bootboard SET booted_at = '2000-01-01 00:00:00'").run();
+    expect(await activate("frogrun", early, builder)).toEqual(refused("too_old"));
+
+    // THE FEE. Paying the platform but keeping the rest:
+    const short = await payFee("frogrun", builder, {
+      outputs: (shares) => shares.filter((s) => s.address === PLATFORM),
     });
-    expect(await activateFork("frogrun", "zz", "nope", "00")).toEqual({
-      ok: false,
-      reason: "bad_input",
+    expect(await activate("frogrun", short, builder)).toEqual(refused("underpaid"));
+    // Paying everyone one sat less than quoted:
+    const shaved = await payFee("frogrun", builder, {
+      outputs: (shares) => shares.map((s) => ({ ...s, sats: s.sats - 1 })),
     });
-    expect((await getCookStatus("frogrun"))?.status).toBe("pending");
+    expect(await activate("frogrun", shaved, builder)).toEqual(refused("underpaid"));
+    // Sending the money to an address the quote does not name:
+    const diverted = await payFee("frogrun", builder, {
+      outputs: (shares) => shares.map((s) => ({ ...s, address: addressOf(stranger) })),
+    });
+    expect(await activate("frogrun", diverted, builder)).toEqual(refused("underpaid"));
+
+    // THE QUOTE must be the one the server signed.
+    const good = await payFee("frogrun", builder);
+    const cheaper: CookQuote = {
+      ...good.quote,
+      total: 2,
+      shares: [
+        { address: PLATFORM, sats: 1 },
+        { address: addressOf(builder), sats: 1 },
+      ],
+    };
+    expect(await activate("frogrun", { ...good, quote: cheaper }, builder)).toEqual(
+      refused("wrong_quote")
+    );
+    expect(await activate("frogrun", { ...good, token: "0".repeat(64) }, builder)).toEqual(
+      refused("wrong_quote")
+    );
+
+    // THE ON-CHAIN RECORD must name this cook.
+    expect(
+      await activate("frogrun", await payFee("frogrun", builder, { recordCook: null }), builder)
+    ).toEqual(refused("not_named"));
+    expect(
+      await activate("frogrun", await payFee("frogrun", builder, { recordCook: "other" }), builder)
+    ).toEqual(refused("not_named"));
+
+    // A transaction that is not the recorded payment, and plain junk.
+    expect(await activate("frogrun", { ...good, rawTx: short.rawTx }, builder)).toEqual(
+      refused("bad_input")
+    );
+    expect(
+      await activateFork("frogrun", "zz", "nope", "00", { rawTx: "", quote: null, token: "" })
+    ).toEqual(refused("bad_input"));
+
+    expect(await getCooks()).toEqual([]);
+    // And the honest payment still works after all of that.
+    expect(await activate("frogrun", good, builder)).toEqual({ ok: true });
   });
 
-  it("one payment takes one fork live, not two", async () => {
-    const founder = makeParent();
-    const forker = PrivateKey.fromRandom();
-    const forkerAddress = forker.toPublicKey().toAddress().toString();
-    await postAs(forkPostText("FrogRun", "Froge", ""), forker);
-    await postAs(forkPostText("FrogSwim", "Froge", ""), forker);
+  it("a stranger who registers the builder's payment first cannot strand it", async () => {
+    // /api/boot-confirm takes the booster AND the post from whoever submits a
+    // transaction first. Someone watching for fee payments could submit the
+    // builder's broadcast payment themselves, under their own name and against
+    // some other post. Payer and post are read from the payment itself, so it
+    // still counts.
+    const builder = PrivateKey.fromRandom();
+    const stranger = PrivateKey.fromRandom();
+    const elsewhere = (await postAs("some other post", stranger)).id;
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const payment = await payFee("frogrun", builder, {
+      boostedBy: addressOf(stranger),
+      boostPostId: elsewhere,
+    });
 
-    const txid = recordBoost(founder, forkerAddress);
-    expect(await activate("frogrun", txid, forker)).toEqual({ ok: true });
-    expect(await activate("frogswim", txid, forker)).toEqual({ ok: false, reason: "used" });
-    expect((await getCookStatus("frogswim"))?.status).toBe("pending");
+    expect(await activate("frogrun", payment, stranger)).toEqual({
+      ok: false,
+      reason: "not_founder",
+    });
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
+  });
+
+  it("one payment takes one cook live, not two", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    await postAs(spawnPostText("FrogSwim", ""), builder);
+
+    const payment = await payFee("frogrun", builder);
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
+    // The same payment cannot be pointed at the other claim: its quote and its
+    // on-chain record both name frogrun.
+    expect((await activate("frogswim", payment, builder)).ok).toBe(false);
+    expect(await getCookStatus("frogswim", pubkeyOf(builder))).toMatchObject({ status: "pending" });
     // A second, separate payment does it.
-    expect(await activate("frogswim", recordBoost(founder, forkerAddress), forker)).toEqual({
+    expect(await activate("frogswim", await payFee("frogswim", builder), builder)).toEqual({
       ok: true,
     });
   });
 
-  it("a fork needs a parent that exists, and a taken name just files the post", async () => {
+  it("a fork needs a live parent, and a live name just files the post", async () => {
     makeParent();
     await postAs("OCghost fork of OCnowhere\nno such parent");
-    expect(await getCookStatus("ghost")).toBeNull();
+    expect(db.prepare("SELECT COUNT(*) c FROM cook_claims").get()).toEqual({ c: 0 });
 
-    // `froge` already exists: this is an ordinary post into froge, not a new cook.
+    // A name that is only claimed, not paid for, cannot be forked.
+    await postAs(spawnPostText("FrogRun", ""));
+    await postAs(forkPostText("FrogSwim", "FrogRun", ""));
+    expect(
+      db.prepare("SELECT COUNT(*) c FROM cook_claims WHERE cook_id = 'frogswim'").get()
+    ).toEqual({ c: 0 });
+
+    // `froge` is live: this is an ordinary post into froge, not a new cook.
     await postAs("OCfroge fork of OCfroge");
     expect((await getCooks()).map((c) => c.id)).toEqual(["froge"]);
     expect(await getCookPosts("froge")).toHaveLength(2);
+  });
+
+  it("an unpaid cook left by the earlier shape becomes a claim and frees its name", async () => {
+    const squatter = PrivateKey.fromRandom();
+    const post = db
+      .prepare("INSERT INTO posts (content, author_name, pubkey) VALUES (?, 'anon_s', ?)")
+      .run("OCFrogRun spawn", pubkeyOf(squatter)).lastInsertRowid as number;
+    db.prepare(
+      "INSERT INTO cooks (id, name, kind, founder_post_id, status) VALUES ('frogrun', 'FrogRun', 'Cook', ?, 'pending')"
+    ).run(post);
+    db.prepare("INSERT INTO cook_posts (post_id, cook_id) VALUES (?, 'frogrun')").run(post);
+
+    ensureCookTables(db);
+
+    expect(db.prepare("SELECT COUNT(*) c FROM cooks").get()).toEqual({ c: 0 });
+    expect(db.prepare("SELECT COUNT(*) c FROM cook_posts").get()).toEqual({ c: 0 });
+    expect(await getCookStatus("frogrun")).toBeNull();
+    expect(await getCookStatus("frogrun", pubkeyOf(squatter))).toMatchObject({
+      status: "pending",
+      claimPostId: post,
+    });
   });
 });

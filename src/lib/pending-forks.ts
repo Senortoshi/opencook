@@ -23,8 +23,27 @@ export interface PendingFork {
   name: string;
   /** The cook this one forks. Empty for a cook started from nothing. */
   parentName: string;
-  /** Set once a payment was broadcast for this fork. Never cleared while pending. */
-  payment?: { txid: string; rawTx: string; postId: number };
+  /**
+   * Set once a payment was broadcast for this fork. Never cleared while pending.
+   * `quote` + `token` are the fee quote the server signed and this payment
+   * paid; they go back to the server with the payment so the fee can be checked.
+   */
+  payment?: {
+    txid: string;
+    rawTx: string;
+    postId: number;
+    quote?: PendingForkQuote;
+    token?: string;
+  };
+}
+
+/** Same shape as `CookQuote` (lib/cook-quote.ts, server-only). */
+export interface PendingForkQuote {
+  cookId: string;
+  claimPostId: number;
+  payPostId: number;
+  total: number;
+  shares: { address: string; sats: number }[];
 }
 
 type Store = Pick<Storage, "getItem" | "setItem">;
