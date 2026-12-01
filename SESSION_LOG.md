@@ -2,6 +2,13 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-01 (third entry) — Checkpoint: working deployment chosen, not started
+
+- **Category:** decision record only, no code.
+- **What happened:** the contributor asked whether posts on the preview are on-chain (they are not: no wallet key, no lasting disk) and then chose to make it work on Vercel with real coins. See DECISIONS "Contributor's choice for a working deployment".
+- **Next step (new session):** design the async data layer that replaces `better-sqlite3` (14 files, 109 call sites, 8 transactions), starting with how the money-path transactions stay atomic; pick the hosted database through Vercel's marketplace. Do not add a wallet key or enable cook start/fork on a real-coin site before the owner answers the two open points.
+- **Also open:** the top bar and compose area of the mock (owner decisions), the rest of the mock (menu icons and account row, "Show more", hold menu, wallet sheet), a real-phone check, the held-back 2026-11-28 transcript.
+
 ## 2026-12-01 (second entry) — Feed and menu closer to the mock; permanent menu on wide screens
 
 - **Category:** UI (display only). On `feature/spawn-projects`. Owner sign-off pending.

@@ -587,6 +587,15 @@ Direction from the contributor, for the owner to accept or change. The simplifie
 - **Qualifying (proposed, not decided — the "share stops if the work stops" part is withdrawn, see research above):** a low bar to start (fee plus a repo linked to the spawner's address), the evidence shown on the cook for boosters to judge, and the builder share paid only while the repo shows recent work; when it goes quiet the share goes to the contributor pool until the builder returns. No money is held or clawed back, because only future boosts are redirected.
 - **OPEN:** the qualifying rule above; how the creator share is divided between a fork's builder and the builders before it, and how many generations back it reaches; what happens to boosts of an idea post before anyone spawns it.
 
+## Contributor's choice for a working deployment: stay on Vercel, real coins (2026-12-01) — CHOSEN BY THE CONTRIBUTOR, NOT STARTED, OWNER NOT YET ASKED
+
+Asked where the working version should run and on which coins, the contributor chose **Vercel** (over Fly.io and Railway) and **real coins** (over test coins). This entry records the choice and what it requires. Nothing below is built.
+
+- **What Vercel requires.** No lasting disk, so `better-sqlite3` has to be replaced by a hosted database with an async client. Measured 2026-12-01: 14 source files, 109 call sites and 8 transactions use the synchronous API, and 17 test files open a database. Every money path is among them: the atomic free-boost grant in `boot-orchestrator.ts`, replay protection and payout recording in `/api/boot-confirm`, cook claims and `activateCook` in `cooks-db.ts`. A transaction that is atomic today because SQLite is in-process must stay atomic over a network client; that is the part to design first and audit after. The provider is not chosen.
+- **What real coins requires.** A funded `BSV_SERVER_WIF` set on the host by a person who holds it (never pasted into a session or committed), plus `CONTENT_DENYLIST` and the other LAUNCH_CHECKLIST variables.
+- **Two things that are the owner's to decide, not settled here.** (1) A second site with its own database would write posts into the same on-chain record (`app` tag) as the real OpenCook. (2) "Do not deploy forking or starting a cook without an audit and the owner's sign-off" still stands; on a real-coin deployment those two screens stay switched off until both exist.
+- **Order of work proposed:** design the async data layer and its transactions → port file by file with the tests → run on the Vercel preview with no wallet key → owner's answers on the two points above → wallet key and real coins last.
+
 ## Feed and menu brought closer to the mock; menu permanent on wide screens (2026-12-01) — BUILT ON A BRANCH, OWNER SIGN-OFF PENDING
 
 The contributor compared the live preview with the "OpenCook Cooks" mock and asked for the build to match it, then added that the menu should stay visible on a wide screen and that phones must work on both Android and iPhone. Display only: no money path, identity surface, scroll rule or on-chain format changed.
