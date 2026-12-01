@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  // Vercel preview only: ship the genesis DB with every server function so
+  // `lib/db.ts` can copy it into /tmp on a fresh instance. Harmless elsewhere.
+  outputFileTracingIncludes: {
+    "/**": ["./seed/genesis.db"],
+  },
   turbopack: {
     resolveAlias: {
       crypto: { browser: "./empty-module.mjs" },

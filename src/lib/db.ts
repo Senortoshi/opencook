@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { contentId } from "./content-id";
@@ -5,8 +7,44 @@ import { ensureCookTables, seedCooks } from "./cooks-db";
 
 let db: ReturnType<typeof Database>;
 
+/**
+ * Where the database file lives.
+ *
+ * `DATABASE_PATH` always wins. On Vercel (preview hosting only — see DECISIONS
+ * "Vercel preview: a throwaway database") the only writable place is /tmp,
+ * which is EMPTY on every fresh server instance, so the bundled genesis DB is
+ * copied in when the file is missing. Anything written there is lost when the
+ * instance is recycled. Everywhere else: ./local.db, unchanged.
+ */
+function resolveDbPath(): string {
+  if (process.env.DATABASE_PATH) return process.env.DATABASE_PATH;
+  if (!process.env.VERCEL) return path.join(process.cwd(), "local.db");
+
+  const target = path.join(os.tmpdir(), "opencook-preview.db");
+  if (!fs.existsSync(target)) {
+    const seed = path.join(process.cwd(), "seed", "genesis.db");
+    // Copy to a private name, then hard-link into place: the link is atomic and
+    // fails if another build worker got there first, so nobody ever opens a
+    // half-copied file or has one swapped underneath them.
+    const staging = `${target}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      fs.copyFileSync(seed, staging);
+      fs.linkSync(staging, target);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+        console.error(
+          `[db] preview seed copy failed — starting empty: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    } finally {
+      fs.rmSync(staging, { force: true });
+    }
+  }
+  return target;
+}
+
 try {
-  db = new Database(process.env.DATABASE_PATH || path.join(process.cwd(), "local.db"));
+  db = new Database(resolveDbPath());
 } catch (err) {
   throw new Error(
     `OpenCook DB: failed to open local.db — ${err instanceof Error ? err.message : String(err)}`

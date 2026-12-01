@@ -587,6 +587,15 @@ Direction from the contributor, for the owner to accept or change. The simplifie
 - **Qualifying (proposed, not decided — the "share stops if the work stops" part is withdrawn, see research above):** a low bar to start (fee plus a repo linked to the spawner's address), the evidence shown on the cook for boosters to judge, and the builder share paid only while the repo shows recent work; when it goes quiet the share goes to the contributor pool until the builder returns. No money is held or clawed back, because only future boosts are redirected.
 - **OPEN:** the qualifying rule above; how the creator share is divided between a fork's builder and the builders before it, and how many generations back it reaches; what happens to boosts of an idea post before anyone spawns it.
 
+## Vercel preview: a throwaway database (2026-12-01) — PREVIEW ONLY, NOT THE LAUNCH HOST
+
+The contributor wants to watch the branch live on their own domain and asked for Vercel rather than Railway or a tunnel. Vercel has no lasting disk, so this is a preview arrangement, not a replacement for the Railway volume.
+
+- **What changed.** `lib/db.ts` `resolveDbPath()`: when `VERCEL` is set and `DATABASE_PATH` is not, the database is `/tmp/opencook-preview.db`, copied from `seed/genesis.db` when missing (copy to a private name, then an atomic hard-link, because `next build` opens the DB from many workers at once). `next.config.ts` `outputFileTracingIncludes` ships `seed/genesis.db` with the server functions. Off Vercel, and whenever `DATABASE_PATH` is set, behaviour is unchanged.
+- **What it costs.** Each server instance has its own copy and loses it when recycled. Posts, boosts, claims and payout records made on the preview disappear, and two instances can disagree. A paid boost still moves real coins on-chain even though the preview forgets the record.
+- **Rules for the preview.** No `BSV_SERVER_WIF` (no on-chain post logging from a second site into the same record; free boosts fall back to paid). Search indexing stays off. Starting and forking a cook remain unaudited and not signed off, so the link is for the contributor and the owner only.
+- **Not done.** Moving to a hosted database (the real fix for Vercel) would mean rewriting every synchronous `better-sqlite3` call. Not started, not proposed for launch.
+
 ## Built: a real fee, names that cannot be held for free, and the payment written on-chain (2026-11-28) — BUILT ON A BRANCH, OWNER SIGN-OFF PENDING, UNAUDITED
 
 Closes the four deploy blockers listed under "Built: the builder gets the creator share, and a cook can be started". Built at the contributor's direction on `feature/spawn-projects`. It changes what a payer is charged, so it needs the owner's yes and a money-path audit before it ships.

@@ -2,6 +2,15 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-01 — Preparing a Vercel preview on the contributor's domain
+
+- **Category:** deployment prep (preview only). On `feature/spawn-projects`.
+- **Files:** `src/lib/db.ts` — `resolveDbPath()`: on Vercel with no `DATABASE_PATH`, a throwaway DB in `/tmp` seeded from `seed/genesis.db`; unchanged elsewhere. `next.config.ts` — `outputFileTracingIncludes` ships the seed. `DECISIONS.md` — "Vercel preview: a throwaway database".
+- **Checked:** `VERCEL=1 npm run build` passes locally and creates the seeded DB; 271 unit and 60 integration tests pass. NOT yet run on Vercel itself (`better-sqlite3` loading there is unproven).
+- **Ruled out / deferred:** Railway (contributor declined), Cloudflare Tunnel (contributor declined), a hosted database for Vercel (large rewrite).
+- **Incomplete:** nothing is deployed. The Vercel CLI is not logged in on this machine; the domain is still on GoDaddy's parking page. `scripts/github-reader.mts`, `src/lib/github-reader*`, `src/lib/network*` and the `.env.example` / `.gitignore` edits are still uncommitted leftovers from Nov 16–21. The 2026-11-28 transcript is still held back pending the contributor's call on its title.
+- **Next step:** contributor runs `vercel login`; then create the project, deploy without `BSV_SERVER_WIF`, add the domain, and give the contributor the DNS records for GoDaddy.
+
 ## 2026-11-28 (second entry) — The cook fee, first-paid-wins names, fork payee, payment written on-chain
 
 - **Category:** feature, money path (what a payer is charged to start or fork a cook, and how that payment is checked). On `feature/spawn-projects`. **Unaudited, owner sign-off pending, not deployed.**
