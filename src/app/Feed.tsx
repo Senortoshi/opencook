@@ -665,6 +665,7 @@ function FeedContent({
         unreadCount={(mode === "live" ? unreadCount : 0) + cookUnreadTotal}
         menuOpen={menuOpen}
         onOpenMenu={() => setMenuOpen(true)}
+        title={activeCook?.name ?? null}
       />
 
       <SideMenu
@@ -788,7 +789,7 @@ function FeedContent({
             type="button"
             onClick={handleDownButton}
             aria-label={mode === "origin" ? "Back to latest" : "Scroll to bottom"}
-            className="relative -mb-5 z-30 w-10 h-10 flex items-center justify-center rounded-full bg-zinc-800 border border-zinc-700 shadow-lg hover:bg-zinc-700 transition-colors mr-2"
+            className="relative -mb-5 z-30 w-10 h-10 -translate-y-3 flex items-center justify-center rounded-full bg-zinc-800 border border-zinc-700 shadow-lg hover:bg-zinc-700 transition-colors mr-2"
           >
             <svg
               width="18"
@@ -815,8 +816,9 @@ function FeedContent({
         </div>
       )}
 
-      {/* Pinned bottom — compose area */}
-      <div className="shrink-0">
+      {/* Pinned bottom — compose area. Overlaps the last 12px of the feed
+          (-mt-3) so the composer's fade has something to fade over. */}
+      <div className="relative -mt-3 shrink-0">
         {/* Install pitch banner — full-width slide-up sheet above the compose.
             Self-gates via the 5-condition `shouldShowInstallPitch`: backed up,
             protected, not standalone, supported platform, not engaged. The
@@ -825,31 +827,30 @@ function FeedContent({
             timer-based dismissal"). */}
         <InstallPitch variant="banner" />
 
-        {/* `group` + pointer-coarse:group-focus-within drives the dock-to-keyboard
-            collapse: on touch devices, focusing the textarea (= keyboard open)
-            collapses the rows BELOW the input (the Ask-AI/bookmark grid in
-            PostForm + this attribution) so the text box drops onto the keyboard.
-            Pure CSS (:focus-within), no JS/visualViewport — so no lag. Desktop
-            (fine pointer) is unaffected. (#6-adjacent compose UX, 2026-06-25) */}
-        <div className="group mx-auto max-w-2xl px-4 pb-4 pt-2 transition-all duration-200 pointer-coarse:has-[textarea:focus,.compose-send:focus]:pb-2">
-          <PostForm
-            onPostCreated={handlePostCreated}
-            onPostRejected={handlePostRejected}
-            agentHighlight={agentHighlight}
-            cook={activeCook}
-          />
-          {/* Attribution — centered. Install bookmark moved to PostForm row
-              next to the Ask AI button (2026-06-03), so this row is just the
-              bopen.ai link now. Collapses with the keyboard (see group above). */}
-          <div className="flex justify-center mt-1 max-h-6 overflow-hidden opacity-100 transition-all duration-200 pointer-coarse:group-has-[textarea:focus,.compose-send:focus]:mt-0 pointer-coarse:group-has-[textarea:focus,.compose-send:focus]:max-h-0 pointer-coarse:group-has-[textarea:focus,.compose-send:focus]:opacity-0">
-            <a
-              href="https://bopen.ai"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[10px] text-zinc-700 hover:text-zinc-500 transition-colors"
-            >
-              created with bopen.ai
-            </a>
+        {/* The composer sits on a fade, as in the mock: it is see-through at its
+            top edge, over the strip of feed the parent overlaps (repaid here
+            as extra top padding). No z-index on either on purpose — a stacking
+            context would trap the chat / permanence modals rendered inside
+            PostForm under the ↓ pill and the side menu. Taps on the see-through
+            strip fall through to the feed (pointer-events-none; the form turns
+            them back on).
+
+            The rows that used to sit BELOW the input (Ask AI pill, install
+            bookmark, "created with") now live in the composer's "+" menu, so
+            there is nothing left to collapse when the keyboard opens; the only
+            keyboard rule kept is dropping the home-indicator padding while the
+            textarea (or the send button) has focus, so the pill sits on the
+            keyboard. Pure CSS, touch only. */}
+        <div className="pointer-events-none bg-[linear-gradient(transparent,#000_26%)]">
+          <div className="group mx-auto max-w-2xl px-2.5 pt-5 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-[padding] duration-200 pointer-coarse:has-[textarea:focus,.compose-send:focus]:pb-2 lg:px-4">
+            <div className="pointer-events-auto">
+              <PostForm
+                onPostCreated={handlePostCreated}
+                onPostRejected={handlePostRejected}
+                agentHighlight={agentHighlight}
+                cook={activeCook}
+              />
+            </div>
           </div>
         </div>
       </div>

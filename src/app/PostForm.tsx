@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { InstallBookmark } from "@/components/InstallBookmark";
+import { useInstallBookmark } from "@/components/InstallBookmark";
 import { PermanenceGate } from "@/components/PermanenceGate";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 import { useVoiceToText } from "@/hooks/useVoiceToText";
@@ -35,6 +35,17 @@ export function PostForm({
   const overLimit = charCount > MAX_POST_LENGTH;
   const [justPosted, setJustPosted] = useState(false);
   const [resumeNudge, setResumeNudge] = useState(false);
+  // True while the typed text already starts with a cook tag of its own — the
+  // amber tag shown in front of the box is then NOT what gets added (see
+  // submitForm), so it is hidden.
+  const [typedHasTag, setTypedHasTag] = useState(false);
+  // The "+" menu above the pill: Ask AI, Install app (when the bookmark would
+  // show) and the "created with" line. These used to be rows under the box.
+  const [plusOpen, setPlusOpen] = useState(false);
+  const plusButtonRef = useRef<HTMLButtonElement>(null);
+  const plusMenuRef = useRef<HTMLDivElement>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const install = useInstallBookmark();
   const { identity, needsUnlock, sign, requireIdentity } = useIdentityContext();
   // Set when the user tries to submit while locked — drives a focus + amber
   // border pulse once identity arrives, so the user knows their draft is
@@ -101,6 +112,7 @@ export function PostForm({
       formRef.current.reset();
       setHasContent(false);
       setCharCount(0);
+      setTypedHasTag(false);
       setJustPosted(true);
       setTimeout(() => setJustPosted(false), 1500);
       if (textareaRef.current) {
@@ -128,6 +140,32 @@ export function PostForm({
     },
     [onPostCreated, onPostRejected, sign]
   );
+
+  // The manifesto's "Chat with the agent" CTA raises `agentHighlight` for two
+  // seconds. It used to make the Ask AI pill under the box glow; that pill now
+  // lives in the "+" menu, so the CTA opens the chat itself.
+  useEffect(() => {
+    if (agentHighlight) setChatOpen(true);
+  }, [agentHighlight]);
+
+  // "+" menu closes on a tap outside it, or Escape.
+  useEffect(() => {
+    if (!plusOpen) return;
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target as Node;
+      if (plusMenuRef.current?.contains(target) || plusButtonRef.current?.contains(target)) return;
+      setPlusOpen(false);
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setPlusOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [plusOpen]);
 
   function submitForm(): void {
     if (!formRef.current) return;
@@ -200,33 +238,144 @@ export function PostForm({
         e.preventDefault();
         submitForm();
       }}
-      className="w-full max-w-2xl"
+      className="relative w-full max-w-2xl"
     >
-      <div className="relative">
+      {plusOpen && (
+        <div
+          ref={plusMenuRef}
+          id="compose-more"
+          role="menu"
+          aria-label="More"
+          className="absolute bottom-full left-0 z-40 mb-2 w-[min(280px,100%)] rounded-2xl bg-[#1c1c1e] p-1.5 shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_12px_40px_rgba(0,0,0,0.6)] animate-[slideUp_0.2s_ease-out_backwards]"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setPlusOpen(false);
+              setChatOpen(true);
+            }}
+            className="flex min-h-14 w-full items-center gap-3 rounded-[10px] px-3 text-left text-base text-zinc-100 transition-colors hover:bg-white/5 active:bg-white/10"
+          >
+            <span className="min-w-0 flex-1">
+              Ask AI
+              <small className="block text-[13px] text-zinc-500">Anything about OpenCook</small>
+            </span>
+            {/* Decorative GitHub tease, carried over from the old Ask AI pill —
+                the real repo link is in the chat's footer. */}
+            <svg
+              viewBox="0 0 16 16"
+              width="16"
+              height="16"
+              fill="currentColor"
+              aria-hidden="true"
+              className="shrink-0 text-zinc-400"
+            >
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+            </svg>
+          </button>
+          {/* Same condition and same click as the install bookmark that used
+              to sit under the box (useInstallBookmark). */}
+          {install.visible && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setPlusOpen(false);
+                install.open();
+              }}
+              className="flex min-h-14 w-full items-center gap-3 rounded-[10px] px-3 text-left text-base text-zinc-100 transition-colors hover:bg-white/5 active:bg-white/10"
+            >
+              <span className="min-w-0 flex-1">
+                Install app
+                <small className="block text-[13px] text-zinc-500">
+                  Put OpenCook on your home screen
+                </small>
+              </span>
+              {/* biome-ignore lint/performance/noImgElement: PWA icon path, no resize/CDN needed */}
+              <img
+                src="/icon-192.png"
+                alt=""
+                aria-hidden="true"
+                width={24}
+                height={24}
+                className="shrink-0 rounded-md"
+              />
+            </button>
+          )}
+          <a
+            href="https://bopen.ai"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block rounded-[10px] px-3 py-2 text-[13px] text-zinc-500 transition-colors hover:text-zinc-300"
+          >
+            created with bopen.ai
+          </a>
+        </div>
+      )}
+
+      {/* One pill: "+" · the box · mic or send. The 1px border is see-through
+          at rest and only carries the two status colours (posted, draft
+          waiting after sign-in). */}
+      <div
+        className={`flex min-h-[52px] items-end gap-0.5 rounded-[26px] border bg-[#1c1c1e] p-[3px] ${
+          resumeNudge ? "" : "transition-colors duration-300"
+        } ${
+          justPosted
+            ? "border-green-600/60"
+            : resumeNudge && hasContent
+              ? "border-amber-400/60 animate-[nudgePulse_0.8s_ease-in-out_2]"
+              : "border-transparent"
+        }`}
+      >
+        <button
+          ref={plusButtonRef}
+          type="button"
+          onClick={() => setPlusOpen((v) => !v)}
+          aria-label="More"
+          aria-haspopup="menu"
+          aria-expanded={plusOpen}
+          aria-controls="compose-more"
+          className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors hover:bg-white/5 active:opacity-60 ${
+            install.highlight ? "text-amber-400" : "text-zinc-100"
+          }`}
+        >
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            aria-hidden="true"
+            className={`transition-transform duration-200 ${plusOpen ? "rotate-45" : ""}`}
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        {cook && !typedHasTag && (
+          <span
+            aria-hidden="true"
+            className="mr-1.5 max-w-[38%] shrink-0 self-center truncate text-[15px] font-medium text-amber-400"
+          >
+            {cookTagFor(cook.name)}
+          </span>
+        )}
         <textarea
           ref={textareaRef}
           name="content"
-          aria-label="Share an idea"
+          aria-label={cook ? "Add to this cook" : "Share an idea"}
           placeholder={
             !identity && !needsUnlock
               ? "Setting up your identity..."
               : cook
-                ? `Add to ${cook.name}...`
-                : "Share an idea..."
+                ? "Add to this cook"
+                : "Share an idea"
           }
           disabled={!identity && !needsUnlock}
           onKeyDown={handleKeyDown}
-          className={`block w-full bg-zinc-900 border rounded-3xl pl-4 pr-14 py-3 sm:pl-5 sm:py-4 text-sm sm:text-base resize-none focus:outline-none placeholder:text-zinc-600 min-h-[48px] sm:min-h-[56px] max-h-[200px] disabled:opacity-50 scrollbar-hide ${
-            resumeNudge ? "" : "transition-colors duration-300"
-          } ${
-            justPosted
-              ? "border-green-600/60 focus:border-green-600/60"
-              : resumeNudge && hasContent
-                ? "border-amber-400/60 focus:border-amber-400/60 animate-[nudgePulse_0.8s_ease-in-out_2]"
-                : hasContent
-                  ? "border-amber-400/60 focus:border-amber-400/60"
-                  : "border-zinc-800 focus:border-zinc-700"
-          }`}
+          className="block max-h-[200px] min-w-0 flex-1 resize-none self-center bg-transparent px-0.5 py-2.5 text-base leading-[1.4] text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50 scrollbar-hide"
           style={{ scrollbarWidth: "none" }}
           rows={1}
           onInput={(e) => {
@@ -236,6 +385,7 @@ export function PostForm({
             const normalized = normalizePostContent(el.value);
             setHasContent(normalized.length > 0);
             setCharCount(normalized.length);
+            setTypedHasTag(parseCookPost(normalized) !== null);
           }}
         />
         {hasContent ? (
@@ -243,35 +393,39 @@ export function PostForm({
             type="button"
             onClick={submitForm}
             disabled={overLimit}
-            className="compose-send absolute right-3 bottom-[7px] sm:bottom-[11px] bg-amber-500 text-black rounded-full p-2.5 transition-colors hover:bg-amber-400 disabled:bg-zinc-700 disabled:text-zinc-400 disabled:cursor-not-allowed"
+            aria-label="Post"
+            className="compose-send group/send grid h-11 w-11 shrink-0 place-items-center rounded-full disabled:cursor-not-allowed"
             title={overLimit ? `Too long — ${MAX_POST_LENGTH} character max` : "Post"}
           >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M5 12h14m0 0l-6-6m6 6l-6 6" />
-            </svg>
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-amber-500 text-[#171000] transition-colors group-hover/send:bg-amber-400 group-disabled/send:bg-zinc-700 group-disabled/send:text-zinc-400">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5m0 0-6 6m6-6 6 6" />
+              </svg>
+            </span>
           </button>
         ) : (
           <button
             type="button"
             onClick={toggleMic}
             disabled={voiceState === "transcribing"}
-            className={`absolute right-3 bottom-[7px] sm:bottom-[11px] rounded-full p-2.5 transition-colors disabled:cursor-default ${
+            aria-label={
               voiceState === "recording"
-                ? "bg-red-500 text-white ring-1 ring-inset ring-red-400/40 hover:bg-red-600 animate-pulse"
+                ? "Stop recording"
                 : voiceState === "transcribing"
-                  ? "bg-amber-500/15 text-amber-400 ring-1 ring-inset ring-amber-500/25"
-                  : "bg-amber-500/15 text-amber-400 ring-1 ring-inset ring-amber-500/30 hover:bg-amber-500/25 hover:text-amber-300"
-            }`}
+                  ? "Transcribing…"
+                  : "Voice to text"
+            }
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-zinc-100 active:opacity-60 disabled:cursor-default"
             title={
               voiceState === "recording"
                 ? "Stop recording"
@@ -281,45 +435,53 @@ export function PostForm({
             }
           >
             {voiceState === "transcribing" ? (
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-                className="animate-spin"
-              >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeOpacity="0.25"
-                />
-                <path
-                  d="M21 12a9 9 0 0 0-9-9"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <span className="grid h-9 w-9 place-items-center rounded-full bg-amber-500/15 text-amber-400 ring-1 ring-inset ring-amber-500/25">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                  className="animate-spin"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeOpacity="0.25"
+                  />
+                  <path
+                    d="M21 12a9 9 0 0 0-9-9"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
             ) : (
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+              <span
+                className={`grid h-9 w-9 place-items-center rounded-full transition-colors ${
+                  voiceState === "recording" ? "animate-pulse bg-[#ff5a4f] text-white" : ""
+                }`}
               >
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <line x1="12" x2="12" y1="19" y2="22" />
-              </svg>
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <path d="M12 19v3" />
+                </svg>
+              </span>
             )}
           </button>
         )}
@@ -346,30 +508,9 @@ export function PostForm({
           {voiceError}
         </button>
       )}
-      {/* Three-column grid — helper text left (desktop only), install bookmark
-          center, Ask AI right. Bookmark is centered relative to the textarea
-          above. When the bookmark is not rendered (most of the time — only
-          visible after the user has saved + protected + minimised the sheet),
-          the center cell collapses gracefully. Mobile (helper text hidden)
-          uses a sm:hidden spacer to hold the left cell's shape. */}
-      <div className="grid grid-cols-3 items-center mt-1 ml-1 mr-1 max-h-12 overflow-visible opacity-100 transition-all duration-200 pointer-coarse:group-has-[textarea:focus,.compose-send:focus]:mt-0 pointer-coarse:group-has-[textarea:focus,.compose-send:focus]:max-h-0 pointer-coarse:group-has-[textarea:focus,.compose-send:focus]:opacity-0 pointer-coarse:group-has-[textarea:focus,.compose-send:focus]:overflow-hidden">
-        <div className="hidden sm:flex items-center gap-2">
-          <p className="text-[11px] text-zinc-600">Enter to post, Shift+Enter for new line</p>
-          <span
-            className={`text-[11px] text-green-500 transition-opacity duration-300 ${justPosted ? "opacity-100" : "opacity-0"}`}
-            aria-live="polite"
-          >
-            Posted
-          </span>
-        </div>
-        <div className="sm:hidden" />
-        <div className="flex justify-center relative z-10">
-          <InstallBookmark />
-        </div>
-        <div className="flex justify-end">
-          <AgentChat highlight={agentHighlight} />
-        </div>
-      </div>
+      {/* The chat has no pill of its own any more: it is opened from the "+"
+          menu, or by the manifesto's "Chat with the agent" CTA (agentHighlight). */}
+      <AgentChat open={chatOpen} onOpenChange={setChatOpen} hideTrigger />
       {showPermanenceGate && (
         <PermanenceGate
           onConfirm={() => {

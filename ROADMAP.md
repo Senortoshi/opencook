@@ -281,6 +281,12 @@
 - [x] Agent chat: dynamic MD loading (reads project MDs at request time, always current)
 - [ ] Agent chat: DB query tools (live oracle — real post counts, contributor stats, boot prices)
 
+## Preview site to-do (fuckgatekeepers.com) — OPEN
+
+- [ ] **AI agent not configured.** Ask AI on the preview has no `ANTHROPIC_API_KEY`, so it does not answer; voice typing likewise has no `GROQ_API_KEY`. The contributor also reports the bOpen agents are missing. To do: the contributor adds the keys in Vercel's environment variables (never pasted into a session or a file), then redeploy and check Ask AI answers. Raised 2026-12-01.
+- [ ] Posts do not last and are not written on-chain on the preview (no lasting disk, no wallet key). See DECISIONS "Contributor's choice for a working deployment".
+- [ ] Real-phone check on iPhone and Android, including with the keyboard up.
+
 ## Tech Debt — TRACKED
 
 - [x] ~~Optimistic blacklist on boots~~ — **REMOVED 2026-04-13** (replaced by mutex + throttle + 0-conf chaining).

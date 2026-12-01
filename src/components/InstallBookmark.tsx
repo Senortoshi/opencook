@@ -25,7 +25,12 @@ import { shouldShowInstallPitch } from "@/lib/install-pitch";
  * `installSheetMode === "bookmark"`. While the sheet is open or hidden,
  * this component renders nothing.
  */
-export function InstallBookmark(): React.JSX.Element | null {
+/**
+ * The bookmark's own state, shared with the compose "+" menu (PostForm), which
+ * shows an "Install app" row under exactly the same condition and with the same
+ * click (`openSheetFromBookmark`). One source so the two can't drift.
+ */
+export function useInstallBookmark(): { visible: boolean; highlight: boolean; open: () => void } {
   const { installType } = useInstallPlatform();
   const standalone = useStandaloneMode();
   const {
@@ -36,7 +41,7 @@ export function InstallBookmark(): React.JSX.Element | null {
     openSheetFromBookmark,
   } = useInstallContext();
 
-  const visible = shouldShowInstallPitch({
+  const pitchVisible = shouldShowInstallPitch({
     backedUp,
     protected: isProtected,
     standalone,
@@ -55,8 +60,14 @@ export function InstallBookmark(): React.JSX.Element | null {
     return () => clearTimeout(t);
   }, [installSheetMode]);
 
+  const visible = pitchVisible && installSheetMode === "bookmark";
+  return { visible, highlight: visible && highlight, open: openSheetFromBookmark };
+}
+
+export function InstallBookmark(): React.JSX.Element | null {
+  const { visible, highlight, open: openSheetFromBookmark } = useInstallBookmark();
+
   if (!visible) return null;
-  if (installSheetMode !== "bookmark") return null;
 
   return (
     <button

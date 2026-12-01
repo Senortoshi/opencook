@@ -157,7 +157,7 @@ export function Bootboard({
       className={`relative border-b transition-all duration-300 ${
         glowing
           ? "border-amber-400 bg-amber-500/10 shadow-[0_0_20px_rgba(245,158,11,0.3)]"
-          : "border-zinc-800 bg-transparent"
+          : "border-transparent bg-transparent"
       } ${shaking ? "animate-[shake_0.5s_ease-in-out]" : ""}`}
     >
       {current ? (
@@ -232,12 +232,13 @@ export function Bootboard({
         </div>
       ) : (
         <div className="flex h-9 items-center gap-2 text-sm">
-          <BootIcon size={14} className="text-amber-400 shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-zinc-500">
+          <span className="shrink-0 font-medium text-zinc-500">Bootboard</span>
+          <span className="min-w-0 flex-1 truncate text-zinc-400">
             Boost any post to claim the spotlight
           </span>
+          <BootIcon size={14} className="text-amber-400 shrink-0" />
           {bootPrice !== undefined && bootPrice > 0 && (
-            <span className="shrink-0 text-xs tabular-nums text-zinc-600">
+            <span className="shrink-0 text-[13px] font-semibold tabular-nums text-amber-400">
               {bootPrice.toLocaleString()} sats
             </span>
           )}

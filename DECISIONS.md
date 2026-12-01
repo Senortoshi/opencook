@@ -587,6 +587,21 @@ Direction from the contributor, for the owner to accept or change. The simplifie
 - **Qualifying (proposed, not decided — the "share stops if the work stops" part is withdrawn, see research above):** a low bar to start (fee plus a repo linked to the spawner's address), the evidence shown on the cook for boosters to judge, and the builder share paid only while the repo shows recent work; when it goes quiet the share goes to the contributor pool until the builder returns. No money is held or clawed back, because only future boosts are redirected.
 - **OPEN:** the qualifying rule above; how the creator share is divided between a fork's builder and the builders before it, and how many generations back it reaches; what happens to boosts of an idea post before anyone spawns it.
 
+## Top bar and compose area rebuilt to the mock (2026-12-01) — BUILT ON A BRANCH; UNDOES SETTLED OWNER DECISIONS; OWNER HAS NOT SEEN IT
+
+After the first pass the contributor said the build "looks nothing like the mock". The top bar and compose area were the remaining difference and had been held back because each change undoes a settled decision. They are now built on `feature/spawn-projects` so the owner can judge them on the preview. Display only: `submitForm`, the `requireIdentity()` guards, the chip's click handler and gates, the You modal, scroll rules and every money path are unchanged. **Each item below is reversible and is the owner's to accept or reject.**
+
+- **Wordmark:** plain white "OpenCook" (was two-tone amber "Open"). In a cook the title is the cook's name.
+- **"Agentic Fairness" subtitle:** no longer in the header (it was kept there as branding).
+- **Genesis/Origin shortcut:** no longer in the header. "The beginning" in the side menu and tapping the title still go there.
+- **Name chip:** now a wallet icon; the name is kept for screen readers. One static red dot when the account is not protected or not saved (it replaces the pulsing amber and red dots, and there is no "protected" dot). The animated balance still shows beside the icon when there is a spendable balance.
+- **Compose area** (undoes "Compose pill NOT changed" and moves "GitHub link: pill tease + modal footer"): one pill with a plus button, the text box and a plain mic that becomes an amber send button when there is text. The plus menu holds "Ask AI" (with the octocat tease), "Install app" when the install bookmark would have shown (`useInstallBookmark()` in `InstallBookmark.tsx`), and "created with bopen.ai". The separate Ask AI pill, the "Enter to post" hint and the always-visible attribution line are gone. The Ask AI modal and its open-source footer are untouched.
+- **Manifesto "Chat with the agent":** opens the chat directly (it used to make the Ask AI pill glow, and the pill no longer exists).
+- **Bootboard line:** no rule under it; the empty state reads "Bootboard", the text, then the price in amber.
+- **Fork / Start a cook close button:** 44px tap target (was 14px).
+- **Checked:** `tsc` and Biome clean; 275 unit and 60 integration tests pass; rendered at 320, 390 and 1280px; a scripted walk of menu, cook, fork, start a cook, search and account at six widths showed no errors and no sideways overflow; plus → Ask AI, the wallet button and the Manifesto CTA were clicked through. **Not checked:** recording and transcribing states, the Install row, the locked and in-app-browser states of the wallet button, an actual post or boost, a real iPhone or Android phone, the keyboard up.
+- **Still not built from the mock:** header search icon, the rest of the plus menu (Search, Start a cook, How it works), the "New here?" line, the cook's pinned idea line, cook icons and account row in the menu, "Show more", the hold menu, the wallet sheet.
+
 ## Contributor's choice for a working deployment: stay on Vercel, real coins (2026-12-01) — CHOSEN BY THE CONTRIBUTOR, NOT STARTED, OWNER NOT YET ASKED
 
 Asked where the working version should run and on which coins, the contributor chose **Vercel** (over Fly.io and Railway) and **real coins** (over test coins). This entry records the choice and what it requires. Nothing below is built.

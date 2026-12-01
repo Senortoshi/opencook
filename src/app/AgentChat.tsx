@@ -14,8 +14,30 @@ const SUGGESTED = [
   "How do I post?",
 ];
 
-export function AgentChat({ highlight }: { highlight?: boolean }) {
-  const [open, setOpen] = useState(false);
+interface AgentChatProps {
+  highlight?: boolean;
+  /** Controlled open state. When given, the host decides when the chat shows. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Don't draw the "Ask AI" pill — the host has its own way in (compose "+" menu). */
+  hideTrigger?: boolean;
+}
+
+export function AgentChat({
+  highlight,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger,
+}: AgentChatProps) {
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setInnerOpen(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange]
+  );
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
@@ -71,7 +93,7 @@ export function AgentChat({ highlight }: { highlight?: boolean }) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
+  }, [open, setOpen]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -165,6 +187,7 @@ export function AgentChat({ highlight }: { highlight?: boolean }) {
   }
 
   if (!open) {
+    if (hideTrigger) return null;
     return (
       <button
         type="button"

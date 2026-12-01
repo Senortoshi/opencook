@@ -266,7 +266,7 @@ export function ForkModal({
               type="button"
               onClick={onClose}
               disabled={busy}
-              className="text-zinc-500 hover:text-zinc-200 transition-colors ml-3 disabled:opacity-40"
+              className="-m-3 ml-0 grid h-11 w-11 shrink-0 place-items-center text-zinc-500 transition-colors hover:text-zinc-200 disabled:opacity-40"
               aria-label="Close"
             >
               <svg

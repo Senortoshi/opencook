@@ -1072,34 +1072,51 @@ export function IdentityChip(): React.JSX.Element | null {
             }
             setOpen((v) => !v);
           }}
-          className="relative flex items-center gap-1.5 sm:gap-2 rounded-full bg-zinc-900 border border-zinc-800 px-2 py-2 sm:px-3 sm:py-1.5 text-xs sm:text-sm hover:border-zinc-700 transition-colors"
+          aria-label={`Your account, ${displayName}${
+            showWarningDot || !isProtected ? ", not protected yet" : ""
+          }`}
+          className="relative flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full text-zinc-100 transition-colors hover:bg-zinc-900 active:opacity-60 has-[[data-balance]]:pl-2.5"
         >
-          {/* Static protection-status dot. Hidden while the pulsing backup
-              warning is visible to avoid two overlapping amber dots competing
-              for attention — the backup warning is urgent and time-sensitive;
-              protection status can be seen in the modal. */}
-          {!(showWarningDot && backedUp === false) && (
-            <span
-              className={`w-2 h-2 rounded-full ${isProtected ? "bg-amber-400" : "bg-red-500"}`}
-            />
-          )}
-          <span className="text-zinc-300">{displayName}</span>
+          {/* The name is no longer drawn (the mock shows a wallet icon), but it
+              stays in the button for screen readers. */}
+          <span className="sr-only">{displayName}</span>
           {balanceSats !== null && balanceSats > 0 && (
             // Confirmed/spendable balance — the honest headline. Once there's a
             // spendable balance we show ONLY that (no pending alongside). (QA 2026-06-24)
-            <AnimatedBalance
-              sats={balanceSats}
-              bsvPrice={bsvPrice}
-              isGoat={isGoat}
-              className="text-[10px]"
-              flashTrigger={earnedSats ?? 0}
-            />
-          )}
-          {showWarningDot && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
+            <span data-balance="" className="flex items-center">
+              <AnimatedBalance
+                sats={balanceSats}
+                bsvPrice={bsvPrice}
+                isGoat={isGoat}
+                className="text-[11px]"
+                flashTrigger={earnedSats ?? 0}
+              />
             </span>
+          )}
+          <span className="grid h-10 w-10 shrink-0 place-items-center">
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3" />
+              <path d="M4 7.5V17a2.5 2.5 0 0 0 2.5 2.5H20V8H6.5A2.5 2.5 0 0 1 4 7.5z" />
+              <path d="M16.2 13.8h.01" />
+            </svg>
+          </span>
+          {/* One quiet red dot wherever the chip used to warn: no recovery file
+              saved for this address, or no passphrase set. */}
+          {(showWarningDot || !isProtected) && (
+            <span
+              aria-hidden="true"
+              className="absolute right-[7px] top-[7px] h-[9px] w-[9px] rounded-full bg-[#ff5a4f] shadow-[0_0_0_2px_#000]"
+            />
           )}
         </button>
 

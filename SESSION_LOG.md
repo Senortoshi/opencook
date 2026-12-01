@@ -2,6 +2,14 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-01 (fourth entry) — Top bar and compose area rebuilt to the mock; UI check
+
+- **Category:** UI (display only). On `feature/spawn-projects`. Undoes settled owner decisions; owner has not seen it.
+- **Files:** `src/app/Header.tsx`, `src/app/IdentityBar.tsx` (inside of the chip button only), `src/app/PostForm.tsx`, `src/app/AgentChat.tsx` (optional `open` / `onOpenChange` / `hideTrigger`), `src/app/Feed.tsx` (compose wrapper, header title), `src/app/Bootboard.tsx`, `src/components/InstallBookmark.tsx` (`useInstallBookmark()`; the component is no longer rendered), `src/components/ForkModal.tsx` (close button size). `ROADMAP.md` gained "Preview site to-do" (AI agent keys missing, posts not lasting, real-phone check). Full list of changed behaviours in DECISIONS "Top bar and compose area rebuilt to the mock".
+- **How:** a scripted walk of the UI at six widths found no errors or overflow and one 14px close button (fixed). The top bar and compose work was done by a delegated worker from a written brief, then its screenshots, type-check and tests were re-checked here before commit.
+- **Checked / not checked:** see the DECISIONS entry. No real phone, no keyboard-up check, no real post or boost.
+- **Next:** owner's verdict on the header and compose changes; the rest of the mock; the AI keys; the hosting decision (the contributor was last advised to use a host with a disk and no database rewrite; not confirmed).
+
 ## 2026-12-01 (third entry) — Checkpoint: working deployment chosen, not started
 
 - **Category:** decision record only, no code.
