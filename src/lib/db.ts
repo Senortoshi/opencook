@@ -20,7 +20,16 @@ function resolveDbPath(): string {
   if (process.env.DATABASE_PATH) return process.env.DATABASE_PATH;
   if (!process.env.VERCEL) return path.join(process.cwd(), "local.db");
 
-  const target = path.join(os.tmpdir(), "opencook-preview.db");
+  // `next build` opens the DB from several worker processes at once, and their
+  // schema migrations (read, then write) fail with "database is locked" on a
+  // shared seeded file — the busy timeout does not cover a read-to-write lock
+  // upgrade. During the build each worker gets its own copy; at runtime there
+  // is one process per instance, so one file.
+  const building = process.env.NEXT_PHASE === "phase-production-build";
+  const target = path.join(
+    os.tmpdir(),
+    building ? `opencook-preview-build-${process.pid}.db` : "opencook-preview.db"
+  );
   if (!fs.existsSync(target)) {
     const seed = path.join(process.cwd(), "seed", "genesis.db");
     // Copy to a private name, then hard-link into place: the link is atomic and
