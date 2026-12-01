@@ -587,6 +587,19 @@ Direction from the contributor, for the owner to accept or change. The simplifie
 - **Qualifying (proposed, not decided — the "share stops if the work stops" part is withdrawn, see research above):** a low bar to start (fee plus a repo linked to the spawner's address), the evidence shown on the cook for boosters to judge, and the builder share paid only while the repo shows recent work; when it goes quiet the share goes to the contributor pool until the builder returns. No money is held or clawed back, because only future boosts are redirected.
 - **OPEN:** the qualifying rule above; how the creator share is divided between a fork's builder and the builders before it, and how many generations back it reaches; what happens to boosts of an idea post before anyone spawns it.
 
+## Feed and menu brought closer to the mock; menu permanent on wide screens (2026-12-01) — BUILT ON A BRANCH, OWNER SIGN-OFF PENDING
+
+The contributor compared the live preview with the "OpenCook Cooks" mock and asked for the build to match it, then added that the menu should stay visible on a wide screen and that phones must work on both Android and iPhone. Display only: no money path, identity surface, scroll rule or on-chain format changed.
+
+- **Post rows.** The meta line is the name and the time of day (`15:20`), as in the mock; the relative age ("146d"), the green "signed" dot and the "·" are gone. The on-chain link stays but in grey. The first post's tag reads "first post" in the quiet style. The per-row "FREE" label is removed (it repeated on every row); the free-boost count is still in the button's title and the paid/free logic is untouched.
+- **Day dividers.** A centred date ("Today", "Yesterday", "November 11") sits above the first post of each day. Times and dividers render in UTC on the server and the first client render, then switch to the viewer's zone, so hydration markup matches and the list height barely moves (`clockTime` / `dayKey` / `dayLabel` in `lib/utils.ts`, unit-tested).
+- **Unread divider** reads "N new posts" instead of "NEW".
+- **Side menu.** Search and close share one row; rows are single-line (the sub-lines and post counts are gone); "Main feed" is labelled "OpenCook".
+- **Wide screens (1024px and up).** The menu is a permanent 300px column beside the feed: no scrim, no close button, no menu button in the header. Below that it is the same slide-in drawer as before.
+- **NOT changed, because each undoes a settled owner decision** — waiting on the owner: the two-tone wordmark and the "Agentic Fairness" subtitle (branding), the Genesis/Origin shortcut, the name chip (the mock has a wallet icon), and the compose area (the mock folds Ask AI into a plus menu and drops the "created with" line; see "Compose pill NOT changed" below).
+- **Not built yet from the mock:** cook icons and the account row in the menu, the "Show more" fold on long posts, the hold menu, the wallet sheet.
+- **Checked:** rendered at 390×844 and 1280×800 in headless Chrome. NOT checked on a real iPhone or Android phone, or with the keyboard up.
+
 ## Vercel preview: a throwaway database (2026-12-01) — PREVIEW ONLY, NOT THE LAUNCH HOST
 
 The contributor wants to watch the branch live on their own domain and asked for Vercel rather than Railway or a tunnel. Vercel has no lasting disk, so this is a preview arrangement, not a replacement for the Railway volume.

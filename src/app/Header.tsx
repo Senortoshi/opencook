@@ -29,14 +29,14 @@ export function Header({
           padding, so the row isn't covered by the PWA status bar (where
           statusBarStyle is black-translucent — content extends behind the
           status bar). In Safari the env value resolves to 0. */}
-      <div className="mx-auto flex h-[calc(env(safe-area-inset-top)+3rem)] max-w-2xl items-center gap-1 pl-1.5 pr-4 pt-[env(safe-area-inset-top)]">
+      <div className="mx-auto flex h-[calc(env(safe-area-inset-top)+3rem)] max-w-2xl items-center gap-1 pl-1.5 pr-4 pt-[env(safe-area-inset-top)] lg:pl-4">
         <button
           type="button"
           onClick={onOpenMenu}
           aria-label={unreadCount > 0 ? `Open menu, ${unreadCount} unread` : "Open menu"}
           aria-expanded={menuOpen}
           aria-controls="side-menu"
-          className="flex h-10 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-zinc-100 transition-colors hover:bg-zinc-900 active:opacity-60"
+          className="flex h-10 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-zinc-100 transition-colors hover:bg-zinc-900 active:opacity-60 lg:hidden"
         >
           <svg
             width="22"

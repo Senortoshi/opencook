@@ -98,6 +98,18 @@ export function SideMenu({
   }, [open]);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
+  // On a wide screen (Tailwind `lg`, 1024px) the menu is a permanent column
+  // beside the feed: never hidden, no scrim, no close button. Below that it is
+  // the slide-in drawer. `wide` only decides whether the closed drawer is inert.
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setWide(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
   // Escape closes; focus moves into the menu on open and back to the opener on close.
   useEffect(() => {
     if (!open) return;
@@ -127,7 +139,7 @@ export function SideMenu({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className={`fixed inset-0 z-40 bg-black/55 transition-opacity duration-200 ${
+        className={`fixed inset-0 z-40 bg-black/55 transition-opacity duration-200 lg:hidden ${
           open ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       />
@@ -135,39 +147,13 @@ export function SideMenu({
       <aside
         id="side-menu"
         aria-label="Menu"
-        inert={!open}
-        className={`fixed inset-y-0 left-0 z-[45] flex w-[min(84vw,320px)] flex-col border-r border-zinc-900 bg-[#0c0c0c] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] transition-transform duration-300 ease-[cubic-bezier(0.2,0.9,0.25,1)] motion-reduce:transition-none ${
-          open ? "translate-x-0" : "-translate-x-[102%]"
+        inert={!open && !wide}
+        className={`fixed inset-y-0 left-0 z-[45] flex w-[min(84vw,320px)] flex-col lg:w-[300px] border-r border-zinc-900 bg-[#0c0c0c] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] transition-transform duration-300 ease-[cubic-bezier(0.2,0.9,0.25,1)] motion-reduce:transition-none ${
+          open ? "translate-x-0" : "-translate-x-[102%] lg:translate-x-0"
         }`}
       >
-        <div className="flex h-12 shrink-0 items-center justify-between pl-[18px] pr-1.5">
-          <span className="text-[17px] font-semibold tracking-tight">
-            <span className="text-amber-400">Open</span>Cook
-          </span>
-          <button
-            ref={closeRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close menu"
-            className="grid h-10 w-10 place-items-center rounded-full text-zinc-300 transition-colors hover:bg-zinc-900"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </div>
-
-        <div className="shrink-0 px-2 pb-1">
-          <label className="flex h-10 items-center gap-2 rounded-full bg-zinc-900 px-3.5 text-zinc-500">
+        <div className="flex shrink-0 items-center gap-1 pb-1.5 pl-3 pr-2.5 pt-2.5">
+          <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-zinc-900 px-3.5 text-zinc-500">
             <svg
               width="16"
               height="16"
@@ -192,6 +178,26 @@ export function SideMenu({
               className="min-w-0 flex-1 bg-transparent text-base text-white placeholder:text-zinc-500 focus:outline-none"
             />
           </label>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close menu"
+            className="grid h-10 w-10 shrink-0 place-items-center lg:hidden rounded-full text-zinc-300 transition-colors hover:bg-zinc-900"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
         </div>
 
         {query ? (
@@ -246,10 +252,7 @@ export function SideMenu({
                 <span
                   className={`block truncate text-[15.5px] ${unreadCount > 0 ? "font-semibold" : ""}`}
                 >
-                  Main feed
-                </span>
-                <span className="block truncate text-[12.5px] text-zinc-500">
-                  Every post, newest at the bottom
+                  OpenCook
                 </span>
               </span>
               {unreadCount > 0 && (
@@ -267,9 +270,6 @@ export function SideMenu({
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15.5px]">The beginning</span>
-                <span className="block truncate text-[12.5px] text-zinc-500">
-                  The vision and post #1, read forward
-                </span>
               </span>
             </button>
 
@@ -325,10 +325,6 @@ export function SideMenu({
                       className={`block truncate text-[15.5px] ${unread > 0 ? "font-semibold" : ""}`}
                     >
                       {cook.name}
-                    </span>
-                    <span className="block truncate text-[12.5px] text-zinc-500">
-                      {cook.parentName ? `Fork of ${cook.parentName} · ` : ""}
-                      {cook.postCount} {cook.postCount === 1 ? "post" : "posts"}
                     </span>
                   </span>
                   {unread > 0 && (

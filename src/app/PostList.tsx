@@ -6,7 +6,7 @@ import { useBootContext } from "@/contexts/BootContext";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 import { useBoot } from "@/hooks/useBoot";
 import { cookTagFor } from "@/lib/cooks";
-import { timeAgo } from "@/lib/utils";
+import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import type { Cook, Post } from "@/types";
 import { Manifesto } from "./Manifesto";
 
@@ -163,11 +163,6 @@ function BootButton({
         )}
       </button>
 
-      {/* Free label */}
-      {!isThisBooting && isFree && canBoot && (
-        <span className="text-[9px] leading-none text-emerald-600 mt-0.5">FREE</span>
-      )}
-
       {/* First-time consolidation hint */}
       {showConsolidationHint && (
         <span className="text-[8px] text-amber-600 mt-1 text-center leading-tight max-w-[80px]">
@@ -317,12 +312,23 @@ export function PostList({
   onOpenCookId,
   jumpPostId,
 }: PostListProps) {
-  // Re-render every 60s to keep timeAgo labels fresh
+  // Re-render every 60s so "Today" / "Yesterday" roll over at midnight.
   const [, setTick] = useState(0);
   useEffect(() => {
     const interval = setInterval(() => setTick((t) => t + 1), 60_000);
     return () => clearInterval(interval);
   }, []);
+
+  // Times and day dividers render in UTC on the server and on the first client
+  // render (identical markup, so hydration is clean), then switch to the
+  // viewer's own zone. A day boundary only moves by a few rows, so the switch
+  // does not change the height of the list in any way that matters to scroll.
+  const [localTime, setLocalTime] = useState(false);
+  useEffect(() => setLocalTime(true), []);
+
+  const unreadIndex =
+    mode === "live" && firstUnreadId != null ? posts.findIndex((p) => p.id === firstUnreadId) : -1;
+  const unreadTotal = unreadIndex >= 0 ? posts.length - unreadIndex : 0;
 
   return (
     <div className="mx-auto max-w-2xl px-4 pt-3">
@@ -369,16 +375,25 @@ export function PostList({
         </p>
       )}
 
-      <div className="divide-y divide-zinc-800/60">
+      <div>
         {posts.map((post, i) => (
           <Fragment key={post.id}>
-            {mode === "live" && firstUnreadId != null && post.id === firstUnreadId && (
-              <div className="flex items-center gap-3 py-2">
-                <div className="flex-1 h-px bg-amber-500/50" />
-                <span className="text-[10px] font-medium uppercase tracking-wider text-amber-400">
-                  New
+            {(i === 0 ||
+              dayKey(posts[i - 1].created_at, localTime) !==
+                dayKey(post.created_at, localTime)) && (
+              <div className="flex justify-center pb-1.5 pt-4">
+                <span suppressHydrationWarning className="text-[12.5px] font-medium text-zinc-500">
+                  {dayLabel(post.created_at, localTime)}
                 </span>
-                <div className="flex-1 h-px bg-amber-500/50" />
+              </div>
+            )}
+            {i === unreadIndex && (
+              <div className="mb-0.5 mt-1 flex items-center gap-3 text-[12.5px] font-medium text-amber-400">
+                <div className="h-px flex-1 bg-amber-500/35" />
+                <span className="tabular-nums">
+                  {unreadTotal} new {unreadTotal === 1 ? "post" : "posts"}
+                </span>
+                <div className="h-px flex-1 bg-amber-500/35" />
               </div>
             )}
             <article
@@ -390,11 +405,11 @@ export function PostList({
                   observerRef.current.observe(el);
                 }
               }}
-              className={`py-3 group ${post.id === jumpPostId ? "-mx-4 px-4 bg-amber-500/[0.13] " : ""}`}
+              className={`group border-b border-white/[0.09] pb-[13px] pt-3 ${post.id === jumpPostId ? "-mx-4 px-4 bg-amber-500/[0.13] " : ""}`}
             >
               <div className="flex items-start gap-3">
                 <div className="flex-1 min-w-0">
-                  <div className="flex min-h-5 items-center gap-2 text-[13px] text-zinc-500">
+                  <div className="mb-[3px] flex min-h-5 items-center gap-2 text-[13px] text-zinc-500">
                     <span className="font-medium text-zinc-400">{post.author_name}</span>
                     {/* The very first post = topmost row when nothing older remains
                         (ORIGIN always; LIVE once post #1 is reached). No server round-
@@ -404,27 +419,22 @@ export function PostList({
                       jumpPostId == null &&
                       (mode === "origin" || (mode === "live" && !liveHasMore)) && (
                         <span
-                          className="text-[9px] font-semibold uppercase tracking-wider text-amber-400/80 border border-amber-500/30 rounded px-1 py-px shrink-0"
+                          className="shrink-0 rounded-md bg-zinc-900 px-1.5 py-px text-[11px] font-medium text-zinc-400"
                           title="The first post — where OpenCook began"
                         >
-                          Genesis
+                          first post
                         </span>
                       )}
-                    {post.signature && (
-                      <span
-                        className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block shrink-0"
-                        title="Signed"
-                      />
-                    )}
-                    <span>·</span>
-                    <time suppressHydrationWarning>{timeAgo(post.created_at)}</time>
+                    <time suppressHydrationWarning className="tabular-nums">
+                      {clockTime(post.created_at, localTime)}
+                    </time>
                     {post.tx_id && (
                       <a
                         href={`https://whatsonchain.com/tx/${post.tx_id}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="View on chain"
-                        className="relative -m-3 p-3 inline-flex items-center text-emerald-500 hover:text-emerald-400 transition-colors"
+                        className="relative -m-3 inline-flex items-center p-3 text-zinc-600 transition-colors hover:text-zinc-300"
                       >
                         <span className="sr-only">View on chain</span>
                         <svg
@@ -445,7 +455,7 @@ export function PostList({
                       </a>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[17px] leading-[1.38] tracking-[-0.012em] text-zinc-100 whitespace-pre-wrap break-words">
+                  <p className="text-[17px] leading-[1.38] tracking-[-0.012em] text-zinc-100 whitespace-pre-wrap break-words">
                     {post.content}
                   </p>
                 </div>

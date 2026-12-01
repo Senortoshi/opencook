@@ -2,6 +2,15 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-01 (second entry) — Feed and menu closer to the mock; permanent menu on wide screens
+
+- **Category:** UI (display only). On `feature/spawn-projects`. Owner sign-off pending.
+- **Files:** `src/app/PostList.tsx` (meta line with time of day, day dividers, "N new posts", grey on-chain link, no "FREE" label, no green dot), `src/lib/utils.ts` (+`utils.test.ts`) (`clockTime`, `dayKey`, `dayLabel`), `src/app/SideMenu.tsx` (search + close on one row, single-line rows, permanent column at 1024px+), `src/app/Feed.tsx` (left padding for the column), `src/app/Header.tsx` (menu button hidden at 1024px+). `DECISIONS.md` entry of the same name.
+- **Checked:** `tsc` and Biome clean, 275 unit and 60 integration tests pass, rendered at 390×844 and 1280×800 in headless Chrome, redeployed to the Vercel preview. NOT checked on a real phone or with the keyboard up.
+- **Deferred to the owner:** wordmark and subtitle, Genesis shortcut, name chip vs wallet icon, the compose area. Each undoes a settled decision.
+- **Still to build from the mock:** cook icons and account row in the menu, "Show more" on long posts, hold menu, wallet sheet.
+- **Known:** a plain local `npm run build` against a seeded DB can fail with "database is locked" (parallel build workers); `VERCEL=1 npm run build` avoids it. Not fixed for non-Vercel hosts.
+
 ## 2026-12-01 — Preparing a Vercel preview on the contributor's domain
 
 - **Category:** deployment prep (preview only). On `feature/spawn-projects`.

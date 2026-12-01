@@ -655,7 +655,7 @@ function FeedContent({
   }, [scrollRef]);
 
   return (
-    <div className="flex flex-col h-[100dvh]">
+    <div className="flex h-[100dvh] flex-col lg:pl-[300px]">
       <Header
         isAtTop={isAtTop}
         genesisHydrated={genesisHydrated}
