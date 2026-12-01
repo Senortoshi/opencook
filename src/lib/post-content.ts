@@ -23,3 +23,11 @@ export function hasDisallowedControlChars(content: string): boolean {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control chars is the point
   return /[\u0000-\u0008\u000B-\u001F\u007F]/.test(content);
 }
+
+/**
+ * Display only: a post this long starts folded in the feed ("Show more").
+ * Depends on the text alone, so the server and the browser always agree.
+ */
+export function isLongPost(content: string): boolean {
+  return content.length > 560 || content.split("\n").length > 11;
+}

@@ -14,6 +14,8 @@ interface HeaderProps {
   onOpenMenu: () => void;
   /** Name of the cook being viewed; shown in place of "OpenCook". */
   title?: string | null;
+  /** Open search (the side menu, with the caret in its search box). */
+  onSearch: () => void;
 }
 
 export function Header({
@@ -22,6 +24,7 @@ export function Header({
   menuOpen,
   onOpenMenu,
   title,
+  onSearch,
 }: HeaderProps) {
   return (
     <header className="shrink-0 bg-black">
@@ -74,6 +77,27 @@ export function Header({
             beginning" in the side menu does the same thing. `isAtTop`,
             `genesisHydrated`, `genesisVisited` and `onOpenFairness` stay in
             HeaderProps so Feed.tsx is untouched. */}
+
+        <button
+          type="button"
+          onClick={onSearch}
+          aria-label="Search posts"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-zinc-100 transition-colors hover:bg-zinc-900 active:opacity-60"
+        >
+          <svg
+            width="21"
+            height="21"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+        </button>
 
         <IdentityChip />
       </div>

@@ -1,11 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BootIcon } from "@/components/icons/BootIcon";
 import { useBootContext } from "@/contexts/BootContext";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 import { useBoot } from "@/hooks/useBoot";
 import { cookTagFor } from "@/lib/cooks";
+import { isLongPost } from "@/lib/post-content";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import type { Cook, Post } from "@/types";
 import { Manifesto } from "./Manifesto";
@@ -170,6 +171,64 @@ function BootButton({
         </span>
       )}
     </div>
+  );
+}
+
+// ── Post text, folded when long ──────────────────────────────────────────────
+
+/**
+ * The text of one post. A long post (`isLongPost` — the text alone decides, so
+ * the server and the browser render the same thing) starts folded to six lines
+ * with a fade and a "Show more" button. Only a tap changes the height of a row
+ * that is already on screen, so the feed's scroll rules are not involved.
+ */
+function PostBody({ content }: { content: string }) {
+  const long = isLongPost(content);
+  const [open, setOpen] = useState(false);
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const justFoldedRef = useRef(false);
+
+  // After "Show less": if the row's top was left above the visible feed, bring
+  // it back, so the reader is not dropped somewhere further down the list.
+  useLayoutEffect(() => {
+    if (open || !justFoldedRef.current) return;
+    justFoldedRef.current = false;
+    const row = textRef.current?.closest("article");
+    if (!row) return;
+    let scroller: HTMLElement | null = row.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
+    if (!scroller) return;
+    const above = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (above < 0) scroller.scrollTop += above;
+  }, [open]);
+
+  const folded = long && !open;
+  return (
+    <>
+      <p
+        ref={textRef}
+        className={`text-[17px] leading-[1.38] tracking-[-0.012em] text-zinc-100 whitespace-pre-wrap break-words ${
+          folded ? "line-clamp-6 [mask-image:linear-gradient(#000_60%,transparent)]" : ""
+        }`}
+      >
+        {content}
+      </p>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            if (open) justFoldedRef.current = true;
+            setOpen(!open);
+          }}
+          className="block min-h-8 py-1 text-left text-[14.5px] font-medium text-zinc-400 transition-colors hover:text-zinc-200"
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -455,9 +514,7 @@ export function PostList({
                       </a>
                     )}
                   </div>
-                  <p className="text-[17px] leading-[1.38] tracking-[-0.012em] text-zinc-100 whitespace-pre-wrap break-words">
-                    {post.content}
-                  </p>
+                  <PostBody content={post.content} />
                 </div>
                 <div className="shrink-0 pt-1">
                   <BootButton

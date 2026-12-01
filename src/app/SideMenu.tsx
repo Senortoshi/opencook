@@ -8,6 +8,49 @@ import type { Cook, Post } from "@/types";
 import { searchPosts } from "./actions";
 import type { FeedMode } from "./Feed";
 
+/**
+ * Cover picture for a cook's tile in the menu, by cook id (files in
+ * `public/cooks/`). A cook without one gets the same plain grey tile as every
+ * other: the tile says which cook, never who.
+ */
+const COOK_COVERS: Record<string, string> = {
+  froge: "/cooks/froge.jpg",
+  openbook: "/cooks/openbook.jpg",
+  pumpsv: "/cooks/pumpsv.jpg",
+  therealbitcoinfun: "/cooks/therealbitcoin.jpg",
+};
+
+// The letters on a tile are drawn from `data-letters` by CSS, not written as
+// text, so a row's text stays exactly the name of the place.
+const TILE =
+  "grid h-6 w-6 shrink-0 place-items-center rounded-[7px] text-[10px] font-semibold uppercase leading-none";
+
+/** The 24px tile at the left of a cook's row: its cover, or its first two letters on grey. */
+function CookTile({ id, name }: { id: string; name: string }) {
+  const cover = COOK_COVERS[id];
+  if (cover) {
+    return (
+      // biome-ignore lint/performance/noImgElement: 24px static tile from /public, no resize/CDN needed
+      <img
+        src={cover}
+        alt=""
+        aria-hidden="true"
+        width={24}
+        height={24}
+        loading="lazy"
+        className="h-6 w-6 shrink-0 rounded-[7px] bg-zinc-800 object-cover object-left-top"
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      data-letters={name.replace(/[^a-z0-9]/gi, "").slice(0, 2)}
+      className={`${TILE} bg-zinc-800 text-zinc-400 before:content-[attr(data-letters)]`}
+    />
+  );
+}
+
 interface SideMenuProps {
   open: boolean;
   onClose: () => void;
@@ -31,6 +74,14 @@ interface SideMenuProps {
   onStartCook: () => void;
   /** Open the feed at a post found by search. */
   onOpenPost: (post: Post) => void;
+  /** Goes up by one each time search is asked for from outside (header, "+" menu). */
+  searchFocusTick: number;
+  /** The viewer's name for the account row; null hides the row. */
+  accountName: string | null;
+  /** Second line of the account row. */
+  accountNote: string;
+  /** Open the account panel (the same path as the wallet button in the header). */
+  onOpenAccount: () => void;
 }
 
 /**
@@ -59,8 +110,13 @@ export function SideMenu({
   onResumeFork,
   onStartCook,
   onOpenPost,
+  searchFocusTick,
+  accountName,
+  accountNote,
+  onOpenAccount,
 }: SideMenuProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   // ── Search: every post, newest first. Read-only, like the rest of the menu. ──
   const [searchText, setSearchText] = useState("");
@@ -125,6 +181,13 @@ export function SideMenu({
     };
   }, [open, onClose]);
 
+  // Search asked for from the header or the "+" menu: put the caret in the box.
+  // Declared after the effect above so that, when the same tap also opened the
+  // menu, this focus is the one that stays. A plain menu open is unchanged.
+  useEffect(() => {
+    if (searchFocusTick > 0) searchRef.current?.focus({ preventScroll: true });
+  }, [searchFocusTick]);
+
   function go(action: () => void) {
     onClose();
     action();
@@ -169,6 +232,7 @@ export function SideMenu({
             </svg>
             <span className="sr-only">Search posts</span>
             <input
+              ref={searchRef}
               type="search"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -248,6 +312,11 @@ export function SideMenu({
               aria-current={mode === "live" && !activeCookId ? "page" : undefined}
               className={`${row} ${mode === "live" && !activeCookId ? "bg-zinc-900" : ""}`}
             >
+              <span
+                aria-hidden="true"
+                data-letters="OC"
+                className={`${TILE} bg-amber-500 text-[#171000] before:content-[attr(data-letters)]`}
+              />
               <span className="min-w-0 flex-1">
                 <span
                   className={`block truncate text-[15.5px] ${unreadCount > 0 ? "font-semibold" : ""}`}
@@ -268,6 +337,21 @@ export function SideMenu({
               aria-current={mode === "origin" && !activeCookId ? "page" : undefined}
               className={`${row} mt-0.5 ${mode === "origin" && !activeCookId ? "bg-zinc-900" : ""}`}
             >
+              <span aria-hidden="true" className={`${TILE} bg-zinc-800 text-zinc-400`}>
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19V5m0 0-6 6m6-6 6 6" />
+                </svg>
+              </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15.5px]">The beginning</span>
               </span>
@@ -285,6 +369,7 @@ export function SideMenu({
                     onClick={() => go(() => onResumeFork(fork))}
                     className={`${row} mt-0.5`}
                   >
+                    <CookTile id={fork.id} name={fork.name} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15.5px]">{fork.name}</span>
                       <span className="block truncate text-[12.5px] text-zinc-500">
@@ -320,6 +405,7 @@ export function SideMenu({
                   aria-current={selected ? "page" : undefined}
                   className={`${row} mt-0.5 ${selected ? "bg-zinc-900" : ""}`}
                 >
+                  <CookTile id={cook.id} name={cook.name} />
                   <span className="min-w-0 flex-1">
                     <span
                       className={`block truncate text-[15.5px] ${unread > 0 ? "font-semibold" : ""}`}
@@ -336,6 +422,37 @@ export function SideMenu({
               );
             })}
           </nav>
+        )}
+
+        {/* Account row, pinned under the list. Same path as the wallet button
+            in the header (Feed passes the handler), so the same gates apply. */}
+        {accountName && (
+          <button
+            type="button"
+            onClick={() => go(onOpenAccount)}
+            className="mx-2 mb-2 mt-1 flex shrink-0 items-center gap-3 rounded-[10px] px-2.5 py-2 text-left transition-colors hover:bg-zinc-900 active:bg-zinc-800"
+          >
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate text-[15px] font-medium text-zinc-100">
+                {accountName}
+              </span>
+              <span className="block truncate text-[12.5px] text-zinc-500">{accountNote}</span>
+            </span>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="shrink-0 text-zinc-500"
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
         )}
       </aside>
     </>

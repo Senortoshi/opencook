@@ -17,6 +17,7 @@ import { useScrollTracker } from "@/hooks/useScrollTracker";
 import { loadPendingForks, PENDING_FORKS_EVENT, type PendingFork } from "@/lib/pending-forks";
 import { MAX_POST_LENGTH } from "@/lib/post-content";
 import { timeAgo } from "@/lib/utils";
+import { getStoredAnonName } from "@/services/bsv/identity";
 import type { BootboardData, Cook, Post } from "@/types";
 import {
   getCookFee,
@@ -29,6 +30,7 @@ import {
 import { Bootboard } from "./Bootboard";
 import { FundAddress } from "./FundAddress";
 import { Header } from "./Header";
+import { OPEN_ACCOUNT_EVENT } from "./IdentityBar";
 import { PostForm } from "./PostForm";
 import { PostList } from "./PostList";
 import { SideMenu } from "./SideMenu";
@@ -69,7 +71,7 @@ function FeedContent({
   initialPosts: Post[];
   initialBootboard: BootboardData;
 }) {
-  const { identity, requestSaveRecovery } = useIdentityContext();
+  const { identity, isLoading: identityLoading, requestSaveRecovery } = useIdentityContext();
   const { bootError } = useBootContext();
 
   // LIVE (newest, default) vs ORIGIN (oldest → read forward). `fading` drives the
@@ -106,6 +108,19 @@ function FeedContent({
   const [showFairness, setShowFairness] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // Search from the header or the "+" menu: show the side menu with the caret
+  // in its search box. On a wide screen the menu is already there, so only the
+  // caret moves. SideMenu watches the tick.
+  const [searchFocusTick, setSearchFocusTick] = useState(0);
+  const openSearch = useCallback(() => {
+    if (!window.matchMedia("(min-width: 1024px)").matches) setMenuOpen(true);
+    setSearchFocusTick((t) => t + 1);
+  }, []);
+  // The account row in the side menu: handled by the wallet button's own click
+  // handler (IdentityBar), so its read-only and sign-in gates apply unchanged.
+  const openAccount = useCallback(() => {
+    window.dispatchEvent(new Event(OPEN_ACCOUNT_EVENT));
+  }, []);
   // Set while the ORIGIN list was opened at a post found by search (it then
   // starts at that post, not at post #1). Cleared by any other navigation.
   const [jumpPostId, setJumpPostId] = useState<number | undefined>(undefined);
@@ -121,6 +136,9 @@ function FeedContent({
   const [forkTarget, setForkTarget] = useState<{ parent?: Cook; resume?: PendingFork } | null>(
     null
   );
+  // "Start a cook": one opener for the side menu and the "+" menu. The screen
+  // it opens does its own sign-in check.
+  const openStartCook = useCallback(() => setForkTarget({}), []);
   const [cookReadTick, setCookReadTick] = useState(0);
   // Set further down (it needs state declared later); called from handlePostCreated.
   const reloadActiveCookRef = useRef<() => void>(() => {});
@@ -647,6 +665,10 @@ function FeedContent({
     setTimeout(() => setAgentHighlight(false), 2000);
   }, [scrollToBottom]);
 
+  // Name for the account row in the side menu: the same one the wallet button
+  // carries (the stored name while locked). Null until identity has loaded.
+  const accountName = identityLoading ? null : (identity?.name ?? getStoredAnonName());
+
   // The ↓ pill returns to LIVE in origin mode, else jumps to the newest.
   const handleDownButton = mode === "origin" ? handleGoLive : scrollToBottom;
   // Already reading from the beginning: the menu row just returns to the top.
@@ -666,6 +688,7 @@ function FeedContent({
         menuOpen={menuOpen}
         onOpenMenu={() => setMenuOpen(true)}
         title={activeCook?.name ?? null}
+        onSearch={openSearch}
       />
 
       <SideMenu
@@ -683,8 +706,16 @@ function FeedContent({
         onOpenCook={openCook}
         pendingForks={pendingForks}
         onResumeFork={(fork) => setForkTarget({ resume: fork })}
-        onStartCook={() => setForkTarget({})}
+        onStartCook={openStartCook}
         onOpenPost={handleOpenPost}
+        searchFocusTick={searchFocusTick}
+        accountName={accountName}
+        accountNote={
+          freeBootsRemaining > 0
+            ? `${freeBootsRemaining} free ${freeBootsRemaining === 1 ? "boost" : "boosts"}`
+            : "Your account"
+        }
+        onOpenAccount={openAccount}
       />
 
       {/* Pinned bootboard — one line; opens the full board on tap */}
@@ -849,6 +880,8 @@ function FeedContent({
                 onPostRejected={handlePostRejected}
                 agentHighlight={agentHighlight}
                 cook={activeCook}
+                onSearch={openSearch}
+                onStartCook={openStartCook}
               />
             </div>
           </div>

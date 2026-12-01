@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hasDisallowedControlChars, MAX_POST_LENGTH, normalizePostContent } from "./post-content";
+import {
+  hasDisallowedControlChars,
+  isLongPost,
+  MAX_POST_LENGTH,
+  normalizePostContent,
+} from "./post-content";
 
 describe("normalizePostContent", () => {
   it("converts CRLF and lone CR to LF", () => {
@@ -23,5 +28,22 @@ describe("normalizePostContent", () => {
 
   it("limit is 2000", () => {
     expect(MAX_POST_LENGTH).toBe(2000);
+  });
+});
+
+describe("isLongPost", () => {
+  it("is false for short text", () => {
+    expect(isLongPost("")).toBe(false);
+    expect(isLongPost("a short idea")).toBe(false);
+  });
+
+  it("turns true above 560 characters", () => {
+    expect(isLongPost("x".repeat(560))).toBe(false);
+    expect(isLongPost("x".repeat(561))).toBe(true);
+  });
+
+  it("turns true above 11 lines", () => {
+    expect(isLongPost(Array(11).fill("a").join("\n"))).toBe(false);
+    expect(isLongPost(Array(12).fill("a").join("\n"))).toBe(true);
   });
 });

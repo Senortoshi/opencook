@@ -587,6 +587,19 @@ Direction from the contributor, for the owner to accept or change. The simplifie
 - **Qualifying (proposed, not decided — the "share stops if the work stops" part is withdrawn, see research above):** a low bar to start (fee plus a repo linked to the spawner's address), the evidence shown on the cook for boosters to judge, and the builder share paid only while the repo shows recent work; when it goes quiet the share goes to the contributor pool until the builder returns. No money is held or clawed back, because only future boosts are redirected.
 - **OPEN:** the qualifying rule above; how the creator share is divided between a fork's builder and the builders before it, and how many generations back it reaches; what happens to boosts of an idea post before anyone spawns it.
 
+## Mock, third pass: Show more, menu tiles and account row, search from the top bar (2026-12-01) — BUILT ON A BRANCH, OWNER SIGN-OFF PENDING
+
+Display only; no money path, identity logic, server action or scroll rule changed.
+
+- **"Show more".** A post longer than 560 characters or 11 lines (`isLongPost` in `lib/post-content.ts`, unit-tested) renders folded to six lines with a fade and a "Show more" / "Show less" button. Folding depends only on the text, so server and client agree and row heights change only on a tap.
+- **Menu tiles.** Each menu row has a 24px tile: a cover picture for the four cooks that have one (`COOK_COVERS` in `SideMenu.tsx`, files in `public/cooks/`), a neutral grey two-letter tile for the rest, amber "OC" for the main feed. Tiles are per cook, never per person, and there are no gradients or per-cook colours.
+- **Account row** at the bottom of the menu: the name and "N free boosts". It has no tile (that would be a face). It opens the You panel through the chip's own click handler, reached by a window event (`OPEN_ACCOUNT_EVENT` in `IdentityBar.tsx`), so the in-app-browser gate and the locked → sign-in path run in the same order as a tap on the wallet button.
+- **Search.** A search icon in the top bar, and a "Search" row in the plus menu, open the side menu with the search box focused. The mock's in-header "search this feed" bar was not built.
+- **Plus menu** now also has "Start a cook". This is a second entry point to a screen that is unaudited and not signed off; the standing rule (do not deploy starting or forking a cook to real users without both) is unchanged by this.
+- **Posting checked end to end** on a local throwaway database in headless Chrome: send button and Enter, the one-time permanence gate, the post appearing and surviving a reload, and a post from inside a cook landing in that cook. Not on-chain (no wallet key locally), as expected.
+- **Not checked:** boosts, the locked and in-app-browser paths of the account row, a real phone, the keyboard up.
+- **Still not built from the mock:** hold menu, wallet sheet, "Welcome" row and the "New here?" line, the cook's pinned idea line, earnings on the account row.
+
 ## Top bar and compose area rebuilt to the mock (2026-12-01) — BUILT ON A BRANCH; UNDOES SETTLED OWNER DECISIONS; OWNER HAS NOT SEEN IT
 
 After the first pass the contributor said the build "looks nothing like the mock". The top bar and compose area were the remaining difference and had been held back because each change undoes a settled decision. They are now built on `feature/spawn-projects` so the owner can judge them on the preview. Display only: `submitForm`, the `requireIdentity()` guards, the chip's click handler and gates, the You modal, scroll rules and every money path are unchanged. **Each item below is reversible and is the owner's to accept or reject.**

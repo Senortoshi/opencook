@@ -2,6 +2,13 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-01 (fifth entry) — Mock, third pass; posting proven through the new compose box
+
+- **Category:** UI (display only) plus an end-to-end check. On `feature/spawn-projects`.
+- **Files:** `src/lib/post-content.ts` (+test) (`isLongPost`), `src/app/PostList.tsx` (`PostBody`, Show more), `src/app/SideMenu.tsx` (tiles, account row, search focus), `public/cooks/` (four cover pictures), `src/app/Header.tsx` (search icon), `src/app/PostForm.tsx` (Search and Start a cook in the plus menu), `src/app/Feed.tsx` (wiring), `src/app/IdentityBar.tsx` (`OPEN_ACCOUNT_EVENT`; the chip's handler is named, body unchanged). Done by a delegated worker from a written brief; screenshots, type-check and tests re-checked here.
+- **Checked:** `tsc` and Biome clean, 278 unit and 60 integration tests pass, scripted walk at six widths clean, real posts made through the UI locally (see DECISIONS). Redeployed to the preview.
+- **Not checked / still open:** see the DECISIONS entry of the same name. CLAUDE.md key-files list not yet updated for `isLongPost`, `public/cooks/`, `OPEN_ACCOUNT_EVENT`, `useInstallBookmark`, `clockTime`/`dayKey`/`dayLabel`.
+
 ## 2026-12-01 (fourth entry) — Top bar and compose area rebuilt to the mock; UI check
 
 - **Category:** UI (display only). On `feature/spawn-projects`. Undoes settled owner decisions; owner has not seen it.

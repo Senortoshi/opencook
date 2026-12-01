@@ -16,6 +16,10 @@ interface PostFormProps {
   agentHighlight?: boolean;
   /** Viewing a cook: posts made here are filed under it (its tag is added). */
   cook?: { name: string } | null;
+  /** "+" menu → Search: the same action as the search button in the header. */
+  onSearch?: () => void;
+  /** "+" menu → Start a cook: the same action as "Start a cook" in the side menu. */
+  onStartCook?: () => void;
 }
 
 export function PostForm({
@@ -23,6 +27,8 @@ export function PostForm({
   onPostRejected,
   agentHighlight,
   cook,
+  onSearch,
+  onStartCook,
 }: PostFormProps): React.JSX.Element {
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -39,8 +45,8 @@ export function PostForm({
   // amber tag shown in front of the box is then NOT what gets added (see
   // submitForm), so it is hidden.
   const [typedHasTag, setTypedHasTag] = useState(false);
-  // The "+" menu above the pill: Ask AI, Install app (when the bookmark would
-  // show) and the "created with" line. These used to be rows under the box.
+  // The "+" menu above the pill: Ask AI, Search, Start a cook, Install app (when
+  // the bookmark would show) and the "created with" line. These used to be rows under the box.
   const [plusOpen, setPlusOpen] = useState(false);
   const plusButtonRef = useRef<HTMLButtonElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
@@ -274,6 +280,52 @@ export function PostForm({
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
             </svg>
           </button>
+          {onSearch && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setPlusOpen(false);
+                onSearch();
+              }}
+              className="flex min-h-14 w-full items-center gap-3 rounded-[10px] px-3 text-left text-base text-zinc-100 transition-colors hover:bg-white/5 active:bg-white/10"
+            >
+              <span className="min-w-0 flex-1">
+                Search
+                <small className="block text-[13px] text-zinc-500">Find a post</small>
+              </span>
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+                className="shrink-0 text-zinc-400"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            </button>
+          )}
+          {onStartCook && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setPlusOpen(false);
+                onStartCook();
+              }}
+              className="flex min-h-14 w-full items-center gap-3 rounded-[10px] px-3 text-left text-base text-zinc-100 transition-colors hover:bg-white/5 active:bg-white/10"
+            >
+              <span className="min-w-0 flex-1">
+                Start a cook
+                <small className="block text-[13px] text-zinc-500">Give an idea its own feed</small>
+              </span>
+            </button>
+          )}
           {/* Same condition and same click as the install bookmark that used
               to sit under the box (useInstallBookmark). */}
           {install.visible && (

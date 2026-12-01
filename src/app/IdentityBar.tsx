@@ -54,6 +54,13 @@ function suppressPassphraseNudge(): void {
   }
 }
 
+/**
+ * Fired on `window` by a surface that wants the account panel opened but does
+ * not own it (the account row in the side menu). The chip answers it by running
+ * its own click handler — nothing else listens.
+ */
+export const OPEN_ACCOUNT_EVENT = "opencook:open-account";
+
 // ─── Main IdentityChip ─────────────────────────────────────────────────────
 
 export function IdentityChip(): React.JSX.Element | null {
@@ -534,6 +541,28 @@ export function IdentityChip(): React.JSX.Element | null {
   function openChangePassModal(): void {
     setShowChangePassModal(true);
   }
+
+  // The chip's click. Also run for OPEN_ACCOUNT_EVENT (the account row in the
+  // side menu), so that row passes the same gates in the same order.
+  function handleChipClick(): void {
+    // Read-only (in-app browser) → route to the open-in-browser prompt.
+    if (isReadOnly) {
+      openInAppPrompt();
+      return;
+    }
+    if (needsUnlock && !identity) {
+      openSignIn();
+      return;
+    }
+    setOpen((v) => !v);
+  }
+  const chipClickRef = useRef(handleChipClick);
+  chipClickRef.current = handleChipClick;
+  useEffect(() => {
+    const onOpenAccount = () => chipClickRef.current();
+    window.addEventListener(OPEN_ACCOUNT_EVENT, onOpenAccount);
+    return () => window.removeEventListener(OPEN_ACCOUNT_EVENT, onOpenAccount);
+  }, []);
 
   // ── Loading / identity guards ──────────────────────────────────────────
 
@@ -1060,18 +1089,7 @@ export function IdentityChip(): React.JSX.Element | null {
         {/* Chip — when locked, click opens SignInModal instead of dropdown */}
         <button
           type="button"
-          onClick={() => {
-            // Read-only (in-app browser) → route to the open-in-browser prompt.
-            if (isReadOnly) {
-              openInAppPrompt();
-              return;
-            }
-            if (needsUnlock && !identity) {
-              openSignIn();
-              return;
-            }
-            setOpen((v) => !v);
-          }}
+          onClick={handleChipClick}
           aria-label={`Your account, ${displayName}${
             showWarningDot || !isProtected ? ", not protected yet" : ""
           }`}
