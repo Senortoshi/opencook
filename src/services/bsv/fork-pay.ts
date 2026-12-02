@@ -51,7 +51,13 @@ export interface ForkPayDeps {
     proof: { rawTx: string; quote: unknown; token: string }
   ) => Promise<{ ok: boolean; reason?: string }>;
   onStatus?: (status: "paying" | "confirming") => void;
+  /** Wait between "has the network seen it yet?" asks. Tests set 0. */
+  seenRetryMs?: number;
 }
+
+/** How many times to ask whether the network has seen a just-sent payment. */
+const SEEN_ATTEMPTS = 6;
+const SEEN_RETRY_MS = 1500;
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 
@@ -106,11 +112,19 @@ async function finish(
     }
 
     const spawn = await signWith(identity.wif, spawnMessage(fork.id, payment.txid));
-    const activated = await deps.activateFork(fork.id, payment.txid, spawn.pubkey, spawn.sig, {
-      rawTx: payment.rawTx,
-      quote: payment.quote,
-      token: payment.token ?? "",
-    });
+    // The cook goes live as soon as the network has SEEN the payment. Right
+    // after sending that can take a moment, so "not_seen" is asked again a few
+    // times before giving up (the payment stays in the waiting list either way).
+    let activated: { ok: boolean; reason?: string } = { ok: false, reason: "not_seen" };
+    for (let attempt = 0; attempt < SEEN_ATTEMPTS; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, deps.seenRetryMs ?? SEEN_RETRY_MS));
+      activated = await deps.activateFork(fork.id, payment.txid, spawn.pubkey, spawn.sig, {
+        rawTx: payment.rawTx,
+        quote: payment.quote,
+        token: payment.token ?? "",
+      });
+      if (activated.ok || activated.reason !== "not_seen") break;
+    }
     if (!activated.ok) {
       return { status: "paid_not_live", reason: activated.reason ?? "not activated", payment };
     }

@@ -56,6 +56,20 @@ export function ensureCookTables(db: Db): void {
   if (!columns.has("activation_txid")) {
     db.exec("ALTER TABLE cooks ADD COLUMN activation_txid TEXT");
   }
+  // A paid cook goes live the moment the network has SEEN its payment, and is
+  // CONFIRMED once that payment is proven to be in a block (`confirmCook`).
+  // `confirmed_height` NULL with an `activation_txid` = live but not yet
+  // confirmed: it can still be taken back (`revokeCook`) if the payment is
+  // double-spent or never mined, and until then it has no builder.
+  if (!columns.has("confirmed_height")) {
+    db.exec("ALTER TABLE cooks ADD COLUMN confirmed_height INTEGER");
+  }
+  if (!columns.has("merkle_path")) {
+    db.exec("ALTER TABLE cooks ADD COLUMN merkle_path TEXT");
+  }
+  if (!columns.has("payment_checked_at")) {
+    db.exec("ALTER TABLE cooks ADD COLUMN payment_checked_at INTEGER NOT NULL DEFAULT 0");
+  }
   // One payment can take ONE fork live.
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_cooks_activation ON cooks(activation_txid) WHERE activation_txid IS NOT NULL"
@@ -179,6 +193,8 @@ interface CookRow {
   parent_id: string | null;
   parent_name: string | null;
   founder_post_id: number | null;
+  activation_txid: string | null;
+  confirmed_height: number | null;
   created_at: string;
   builder_name: string | null;
   post_count: number;
@@ -193,7 +209,7 @@ export function listCooks(db: Db): Cook[] {
     .prepare(`
       SELECT c.*, parent.name AS parent_name,
         (SELECT fp.author_name FROM posts fp
-          WHERE fp.id = c.founder_post_id AND c.activation_txid IS NOT NULL) AS builder_name,
+          WHERE fp.id = c.founder_post_id AND c.confirmed_height IS NOT NULL) AS builder_name,
         COUNT(cp.post_id) AS post_count,
         MAX(cp.post_id) AS last_post_id,
         MAX(p.created_at) AS last_active,
@@ -221,6 +237,7 @@ export function listCooks(db: Db): Cook[] {
     parentName: row.parent_name,
     founderPostId: row.founder_post_id,
     builderName: row.builder_name,
+    confirming: row.activation_txid !== null && row.confirmed_height === null,
     createdAt: row.created_at,
     postCount: row.post_count,
     lastPostId: row.last_post_id,
@@ -284,13 +301,20 @@ export interface CookClaim {
    * is paid.
    */
   payPostId: number;
+  /**
+   * The parent is live but its own payment is not in a block yet. It has no
+   * builder until then, so a fork of it cannot be paid for yet.
+   */
+  parentConfirming: boolean;
 }
 
 const CLAIM_SELECT = `
   SELECT cl.post_id, cl.cook_id, cl.name, cl.pitch, cl.parent_id, cl.created_at,
     parent.name AS parent_name, p.pubkey AS pubkey,
-    CASE WHEN parent.activation_txid IS NOT NULL AND parent.founder_post_id IS NOT NULL
-      THEN parent.founder_post_id ELSE cl.post_id END AS pay_post_id
+    CASE WHEN parent.confirmed_height IS NOT NULL AND parent.founder_post_id IS NOT NULL
+      THEN parent.founder_post_id ELSE cl.post_id END AS pay_post_id,
+    CASE WHEN parent.activation_txid IS NOT NULL AND parent.confirmed_height IS NULL
+      THEN 1 ELSE 0 END AS parent_confirming
   FROM cook_claims cl
   JOIN posts p ON p.id = cl.post_id
   LEFT JOIN cooks parent ON parent.id = cl.parent_id AND parent.status = 'live'
@@ -306,6 +330,7 @@ interface ClaimRow {
   parent_name: string | null;
   pubkey: string | null;
   pay_post_id: number;
+  parent_confirming: number;
 }
 
 function toClaim(row: ClaimRow): CookClaim {
@@ -319,6 +344,7 @@ function toClaim(row: ClaimRow): CookClaim {
     pubkey: row.pubkey,
     createdAt: row.created_at,
     payPostId: row.pay_post_id,
+    parentConfirming: row.parent_confirming === 1,
   };
 }
 
@@ -433,6 +459,7 @@ export type ActivateResult =
         | "wrong_quote"
         | "not_named"
         | "underpaid"
+        | "parent_confirming"
         | "used";
     };
 
@@ -472,6 +499,13 @@ export function activateCook(
     payerAddress: string;
     payerPubkey: string;
     proof: CookPaymentProof;
+    /**
+     * The fee in force now. The signed quote must be for at least this much: a
+     * quote signed by another run of the server holding the same wallet key
+     * but a lower fee must not be accepted here. (So do not RAISE the fee
+     * while payments are in flight — a quote from before the raise is refused.)
+     */
+    minFeeSats?: number;
   }
 ): ActivateResult {
   const live = db
@@ -509,6 +543,10 @@ export function activateCook(
   if (boost.is_free !== 0) return { ok: false, reason: "not_paid" };
   if (boost.booted_at < claim.createdAt) return { ok: false, reason: "too_old" };
   if (recordCook !== input.cookId) return { ok: false, reason: "not_named" };
+  if (claim.parentConfirming) return { ok: false, reason: "parent_confirming" };
+  if (input.minFeeSats !== undefined && quote.total < input.minFeeSats) {
+    return { ok: false, reason: "underpaid" };
+  }
 
   // The fee: everyone the quote names was paid at least what it says.
   const paid = new Map<string, number>();
@@ -549,4 +587,79 @@ export function activateCook(
       ? { ok: false, reason: "name_taken" }
       : { ok: false, reason: "used" };
   }
+}
+
+/** A live cook whose payment is not proven to be in a block yet. */
+export interface UnconfirmedCook {
+  id: string;
+  txid: string;
+  /** When it went live (UTC, SQLite format). */
+  createdAt: string;
+  /** When its payment was last looked up (ms since epoch; 0 = never). */
+  checkedAt: number;
+}
+
+/** Live cooks still waiting for their payment's block, least recently checked first. */
+export function unconfirmedCooks(db: Db, limit = 5): UnconfirmedCook[] {
+  const rows = db
+    .prepare(`
+      SELECT id, activation_txid AS txid, created_at, payment_checked_at
+      FROM cooks
+      WHERE status = 'live' AND activation_txid IS NOT NULL AND confirmed_height IS NULL
+      ORDER BY payment_checked_at ASC, created_at ASC
+      LIMIT ?
+    `)
+    .all(limit) as { id: string; txid: string; created_at: string; payment_checked_at: number }[];
+  return rows.map((r) => ({
+    id: r.id,
+    txid: r.txid,
+    createdAt: r.created_at,
+    checkedAt: r.payment_checked_at,
+  }));
+}
+
+/** Note that a cook's payment was looked up just now. */
+export function markCookChecked(db: Db, cookId: string, now: number): void {
+  db.prepare("UPDATE cooks SET payment_checked_at = ? WHERE id = ?").run(now, cookId);
+}
+
+/**
+ * The payment is in a block: the cook is final. From here it has a builder
+ * and can be forked. `merklePath` is kept so anyone can re-check the proof.
+ * Only ever confirms the cook this exact payment took live.
+ */
+export function confirmCook(
+  db: Db,
+  cookId: string,
+  txid: string,
+  height: number,
+  merklePath: string | null
+): boolean {
+  return (
+    db
+      .prepare(
+        "UPDATE cooks SET confirmed_height = ?, merkle_path = ? WHERE id = ? AND activation_txid = ? AND confirmed_height IS NULL"
+      )
+      .run(height, merklePath, cookId, txid).changes === 1
+  );
+}
+
+/**
+ * Take back a cook whose payment did not hold (double-spent, refused, or never
+ * mined). Only an UNCONFIRMED cook can be revoked, and only for the payment
+ * that took it live. The name is free again; the claim that was paid for is
+ * still there, so if that same payment does turn up in a block later it can be
+ * used again. Posts that were filed into the cook stay ordinary posts.
+ */
+export function revokeCook(db: Db, cookId: string, txid: string): boolean {
+  return db.transaction(() => {
+    const gone = db
+      .prepare(
+        "DELETE FROM cooks WHERE id = ? AND activation_txid = ? AND confirmed_height IS NULL AND status = 'live'"
+      )
+      .run(cookId, txid).changes;
+    if (gone !== 1) return false;
+    db.prepare("DELETE FROM cook_posts WHERE cook_id = ?").run(cookId);
+    return true;
+  })();
 }

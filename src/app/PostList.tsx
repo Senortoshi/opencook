@@ -312,6 +312,11 @@ function CookHeader({
           Built by <span className="text-zinc-300">{cook.builderName}</span>
         </p>
       )}
+      {cook.confirming && (
+        <p className="mt-1.5 text-[12.5px] text-zinc-500">
+          Just started. The payment is being confirmed, usually within a few minutes.
+        </p>
+      )}
       {cook.lesson && (
         <p className="mt-2 rounded-xl bg-zinc-900 px-3 py-2 text-[13.5px] leading-snug text-zinc-400">
           <span className="font-semibold text-zinc-200">Early, not wrong. </span>

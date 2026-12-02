@@ -40,7 +40,9 @@ async function getBsvSdk() {
 }
 
 import { sweepOrphans } from "@/services/bsv/anchor-sweep";
+import { sweepCookPayments } from "@/services/bsv/cook-confirm-sweep";
 import { logPostOnChain } from "@/services/bsv/onchain";
+import { fetchTxStatus, paymentStanding } from "@/services/bsv/tx-status";
 import { isServerSpendDisabled } from "@/services/bsv/wallet";
 import { executeBoot } from "@/services/fairness/boot-orchestrator";
 import { getBootPrice, getBootPriceForUser } from "@/services/fairness/pricing";
@@ -370,11 +372,23 @@ export async function activateFork(
   const payment = await readCookPayment(proof.rawTx, cleanTxid);
   if (!payment) return { ok: false, reason: "bad_input" };
 
-  return activateCook(db, {
+  // Zero-confirmation, done safely: the cook goes live NOW, as long as the
+  // network has seen this payment and nothing is competing with it. It is made
+  // final (or taken back) by the confirm sweep once the block arrives.
+  //   not_seen  — not on the network yet, or no answer: the caller asks again;
+  //   contested — another transaction is spending the same coins;
+  //   payment_failed — the network refused it.
+  const standing = paymentStanding(await fetchTxStatus(cleanTxid));
+  if (standing === "unknown") return { ok: false, reason: "not_seen" };
+  if (standing === "contested") return { ok: false, reason: "contested" };
+  if (standing === "dead") return { ok: false, reason: "payment_failed" };
+
+  const result = activateCook(db, {
     cookId,
     txid: cleanTxid,
     payerAddress,
     payerPubkey: pubkey,
+    minFeeSats: FAIRNESS_CONFIG.cookFeeSats,
     proof: {
       outputs: payment.outputs,
       recordCook: payment.recordCook,
@@ -383,6 +397,8 @@ export async function activateFork(
       quote,
     },
   });
+  if (result.ok) void sweepCookPayments();
+  return result;
 }
 
 /**

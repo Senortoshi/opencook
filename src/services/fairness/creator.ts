@@ -6,6 +6,12 @@
  *   - a post INSIDE a cook that has a builder → the cook's builder;
  *   - a post inside a cook with NO builder → the post's own author.
  *
+ * A cook has a builder only once its payment is CONFIRMED (proven to be in a
+ * block, `confirmCook`). A paid cook is live the moment the network has seen
+ * the payment, but until the block it could still be taken back, so boosts
+ * inside it pay the boosted post's author — there is nothing to collect from a
+ * cook whose payment does not hold.
+ *
  * A cook's BUILDER is the account that signed the post that started it
  * (`OC<name> spawn` or `OC<name> fork of OC<parent>`) and paid to take it live.
  * `activateCook` only accepts the payment from that same account, so the
@@ -37,7 +43,7 @@ export function boostCreatorPubkey(db: Db, postId: number, postPubkey: string): 
       FROM cook_posts cp
       JOIN cooks c ON c.id = cp.cook_id
       JOIN posts founder ON founder.id = c.founder_post_id
-      WHERE cp.post_id = ? AND c.status = 'live' AND c.activation_txid IS NOT NULL
+      WHERE cp.post_id = ? AND c.status = 'live' AND c.confirmed_height IS NOT NULL
     `)
     .get(postId) as { pubkey: string | null } | undefined;
   // Returned exactly as stored, so it matches the same account's entry in the

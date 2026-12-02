@@ -47,6 +47,11 @@ export interface Cook {
    * started it. Null for the first cooks, which were filed by hand and have none.
    */
   builderName: string | null;
+  /**
+   * Paid for and live, but the payment is not in a block yet. Shown at once;
+   * taken back if the payment does not hold.
+   */
+  confirming: boolean;
   createdAt: string;
   postCount: number;
   lastPostId: number | null;

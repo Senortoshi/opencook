@@ -71,9 +71,25 @@ export async function GET(req: NextRequest) {
     }
     const quoted = await quoteCookFee(db, { cookId, claimPostId, platformAddress, secret });
     if (!quoted.ok) {
-      return quoted.reason === "name_taken"
-        ? NextResponse.json({ error: "That name is taken", code: "NAME_TAKEN" }, { status: 409 })
-        : NextResponse.json({ error: "Nothing to pay for", code: quoted.reason }, { status: 404 });
+      if (quoted.reason === "name_taken") {
+        return NextResponse.json(
+          { error: "That name is taken", code: "NAME_TAKEN" },
+          { status: 409 }
+        );
+      }
+      if (quoted.reason === "parent_confirming") {
+        return NextResponse.json(
+          {
+            error: "That cook is still being confirmed. Try again in a few minutes.",
+            code: "PARENT_CONFIRMING",
+          },
+          { status: 425 }
+        );
+      }
+      return NextResponse.json(
+        { error: "Nothing to pay for", code: quoted.reason },
+        { status: 404 }
+      );
     }
     if (quoted.quote.payPostId !== postId) {
       return NextResponse.json({ error: "Wrong post for this cook" }, { status: 400 });

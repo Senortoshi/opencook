@@ -32,7 +32,16 @@ export type CookFeeQuote =
       /** Chain-reproducible id of the boosted post, for the payment's record. */
       postCid?: string;
     }
-  | { ok: false; reason: "no_claim" | "name_taken" | "unsigned" | "bad_creator" | "unquotable" };
+  | {
+      ok: false;
+      reason:
+        | "no_claim"
+        | "name_taken"
+        | "unsigned"
+        | "bad_creator"
+        | "unquotable"
+        | "parent_confirming";
+    };
 
 export async function quoteCookFee(
   db: Db,
@@ -43,6 +52,8 @@ export async function quoteCookFee(
   // A fork whose parent is gone cannot be paid for.
   if (claim.parentId !== null && claim.parentName === null)
     return { ok: false, reason: "no_claim" };
+  // The parent's own payment is not in a block yet, so it has no builder to pay.
+  if (claim.parentConfirming) return { ok: false, reason: "parent_confirming" };
   // Someone else's payment already took the name: do not let this one be paid.
   if (isCookLive(db, claim.cookId)) return { ok: false, reason: "name_taken" };
 

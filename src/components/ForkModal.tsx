@@ -159,7 +159,12 @@ export function ForkModal({
         name: "stuck",
         fork: { ...fork, payment: result.payment },
         paid: true,
-        message: "Your payment went out, but the last step didn't finish.",
+        message:
+          result.reason === "contested" || result.reason === "payment_failed"
+            ? "The network did not accept this payment, so the cook was not started."
+            : result.reason === "not_seen"
+              ? "Your payment is on its way. Tap Finish in a moment."
+              : "Your payment went out, but the last step didn't finish.",
       });
     } else {
       set({ name: "stuck", fork, paid: false, message: "The payment didn't go through." });

@@ -22,6 +22,13 @@ vi.mock("@/services/bsv/wallet", () => ({
   isServerSpendDisabled: vi.fn().mockReturnValue(false),
   getServerAddress: vi.fn().mockReturnValue(null),
 }));
+// The network's view of a payment. Default: seen, nothing competing — an
+// ordinary honest payment a moment after it was sent. `paymentStanding` stays real.
+vi.mock("@/services/bsv/tx-status", async (original) => ({
+  ...(await original<typeof import("@/services/bsv/tx-status")>()),
+  fetchTxStatus: vi.fn(),
+  verifyMined: vi.fn(),
+}));
 vi.mock("next/headers", () => ({
   headers: vi.fn().mockResolvedValue(new Map([["x-forwarded-for", "10.0.0.9"]])),
 }));
@@ -30,8 +37,14 @@ import { COOK_SEEDS } from "@/data/cooks-seed";
 import { bootAuditPayload } from "@/lib/boot-audit";
 import { type CookQuote, cookQuoteSecret } from "@/lib/cook-quote";
 import { forkPostText, spawnMessage, spawnPostText } from "@/lib/cooks";
-import { ensureCookTables, seedCooks } from "@/lib/cooks-db";
+import { activateCook, confirmCook, ensureCookTables, seedCooks } from "@/lib/cooks-db";
 import { db } from "@/lib/db";
+import {
+  checkCookPayment,
+  REVOKE_AFTER_MS,
+  sweepCookPayments,
+} from "@/services/bsv/cook-confirm-sweep";
+import { fetchTxStatus, type TxStatus, verifyMined } from "@/services/bsv/tx-status";
 import { FAIRNESS_CONFIG } from "@/services/fairness/config";
 import { quoteCookFee } from "@/services/fairness/cook-fee";
 import { boostCreatorPubkey } from "@/services/fairness/creator";
@@ -42,6 +55,16 @@ import { activateFork, createPost, getCookPosts, getCookStatus, getCooks } from 
 process.env.BSV_SERVER_WIF = PrivateKey.fromRandom().toWif();
 const PLATFORM = PrivateKey.fromRandom().toPublicKey().toAddress().toString();
 const FEE = FAIRNESS_CONFIG.cookFeeSats;
+
+const net = (txStatus: string, extra: Partial<TxStatus> = {}): TxStatus => ({
+  txStatus,
+  blockHeight: null,
+  merklePath: null,
+  competingTxs: [],
+  ...extra,
+});
+const SEEN = net("SEEN_ON_NETWORK");
+const MINED = net("MINED", { blockHeight: 900_000, merklePath: "proof" });
 
 const pubkeyOf = (key: PrivateKey) => key.toPublicKey().toString();
 const addressOf = (key: PrivateKey) => key.toPublicKey().toAddress().toString();
@@ -187,7 +210,9 @@ function makeParent(): number {
 async function startCook(name: string, builder: PrivateKey): Promise<number> {
   const spawn = await postAs(spawnPostText(name, ""), builder);
   const id = name.toLowerCase();
-  expect(await activate(id, await payFee(id, builder), builder)).toEqual({ ok: true });
+  const payment = await payFee(id, builder);
+  expect(await activate(id, payment, builder)).toEqual({ ok: true });
+  expect(confirmCook(db, id, payment.txid, 900_000, null)).toBe(true);
   return spawn.id;
 }
 
@@ -197,6 +222,8 @@ describe("cooks — integration", () => {
       db.exec(`DELETE FROM ${table}`);
     }
     vi.clearAllMocks();
+    vi.mocked(fetchTxStatus).mockResolvedValue(SEEN);
+    vi.mocked(verifyMined).mockResolvedValue(900_000);
   });
 
   it("seeds the first cooks and files only posts that exist and predate the list", () => {
@@ -293,7 +320,10 @@ describe("cooks — integration", () => {
       founderPostId: spawn.id,
       postCount: 1,
     });
-    expect(cook.builderName).toMatch(/^anon_/);
+    // Live at once, on a payment the network has only SEEN — but not final:
+    // no builder yet, so there is nothing to collect if the payment fails.
+    expect(cook.confirming).toBe(true);
+    expect(cook.builderName).toBeNull();
     expect(await getCookStatus("frogrun", builderPubkey)).toMatchObject({
       status: "live",
       yours: true,
@@ -301,9 +331,24 @@ describe("cooks — integration", () => {
     // Asking again after a dropped reply is harmless.
     expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
 
-    // From now on, a boost of ANYONE's post inside the cook pays its builder.
     const poster = PrivateKey.fromRandom();
     const idea = await postAs("OCFrogRun add a double jump", poster);
+    expect(boostCreatorPubkey(db, idea.id, pubkeyOf(poster))).toBe(pubkeyOf(poster));
+
+    // The block arrives and its proof checks out: the cook is final.
+    vi.mocked(fetchTxStatus).mockResolvedValue(MINED);
+    // (`activate` already started one look-up; let it finish, then make the cook due again.)
+    await new Promise((r) => setTimeout(r, 0));
+    db.exec("UPDATE cooks SET payment_checked_at = 0");
+    await sweepCookPayments(db);
+    const [final] = await getCooks();
+    expect(final.confirming).toBe(false);
+    expect(final.builderName).toMatch(/^anon_/);
+    expect(
+      db.prepare("SELECT confirmed_height, merkle_path FROM cooks WHERE id = 'frogrun'").get()
+    ).toEqual({ confirmed_height: 900_000, merkle_path: "proof" });
+
+    // From now on, a boost of ANYONE's post inside the cook pays its builder.
     expect(boostCreatorPubkey(db, idea.id, pubkeyOf(poster))).toBe(builderPubkey);
     // A post outside the cook still pays its own author.
     const outside = await postAs("an ordinary post", poster);
@@ -387,7 +432,11 @@ describe("cooks — integration", () => {
       founderPostId: fork.id,
       postCount: 1,
     });
-    expect(cooks[0].builderName).toMatch(/^anon_/);
+    // The fork is live at once; it gets its own builder when its block arrives.
+    expect(cooks[0].confirming).toBe(true);
+    expect(cooks[0].builderName).toBeNull();
+    expect(confirmCook(db, "frogrun", payment.txid, 900_001, null)).toBe(true);
+    expect((await getCooks())[0].builderName).toMatch(/^anon_/);
   });
 
   it("a fork of one of the first, hand-filed cooks is paid through the fork's own post", async () => {
@@ -546,6 +595,161 @@ describe("cooks — integration", () => {
     expect(await activate("frogswim", await payFee("frogswim", builder), builder)).toEqual({
       ok: true,
     });
+  });
+
+  it("does not go live on a payment the network has not seen, is contesting, or refused", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const payment = await payFee("frogrun", builder);
+
+    for (const [status, reason] of [
+      [null, "not_seen"], // the status service gave no answer
+      [net("NOT_FOUND"), "not_seen"],
+      [net("ANNOUNCED_TO_NETWORK"), "not_seen"],
+      [net("DOUBLE_SPEND_ATTEMPTED"), "contested"],
+      [net("SEEN_ON_NETWORK", { competingTxs: ["ab".repeat(32)] }), "contested"],
+      [net("REJECTED"), "payment_failed"],
+    ] as const) {
+      vi.mocked(fetchTxStatus).mockResolvedValue(status);
+      expect(await activate("frogrun", payment, builder)).toEqual({ ok: false, reason });
+      expect(await getCooks()).toEqual([]);
+    }
+    // Once the network has it, the very same payment works.
+    vi.mocked(fetchTxStatus).mockResolvedValue(SEEN);
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
+  });
+
+  it("takes the cook back when its payment is refused: the name is free again", async () => {
+    const cheat = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), cheat);
+    const payment = await payFee("frogrun", cheat);
+    expect(await activate("frogrun", payment, cheat)).toEqual({ ok: true });
+    await postAs("OCFrogRun a post while it was up");
+
+    // The cheat's own double-spend wins; the fee payment is refused.
+    vi.mocked(fetchTxStatus).mockResolvedValue(net("REJECTED"));
+    expect(
+      await checkCookPayment(
+        db,
+        { id: "frogrun", txid: payment.txid, createdAt: "2026-12-02 00:00:00" },
+        Date.now()
+      )
+    ).toBe("revoked");
+    expect(await getCooks()).toEqual([]);
+    expect(db.prepare("SELECT COUNT(*) c FROM cook_posts").get()).toEqual({ c: 0 });
+    // That payment cannot bring it back…
+    expect(await activate("frogrun", payment, cheat)).toEqual({
+      ok: false,
+      reason: "payment_failed",
+    });
+    // …and an honest account can have the name.
+    const honest = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), honest);
+    vi.mocked(fetchTxStatus).mockResolvedValue(SEEN);
+    expect(await activate("frogrun", await payFee("frogrun", honest), honest)).toEqual({
+      ok: true,
+    });
+  });
+
+  it("revokes only on a definite answer; a confirmed cook is never revoked", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const payment = await payFee("frogrun", builder);
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
+    const created = (
+      db.prepare("SELECT created_at FROM cooks WHERE id = 'frogrun'").get() as {
+        created_at: string;
+      }
+    ).created_at;
+    const cook = { id: "frogrun", txid: payment.txid, createdAt: created };
+    const late = Date.parse(`${created.replace(" ", "T")}Z`) + REVOKE_AFTER_MS + 60_000;
+
+    // Within the deadline, an unmined payment just waits.
+    expect(await checkCookPayment(db, cook, Date.now())).toBe("waiting");
+    // Past the deadline but the service is unreachable: silence never revokes.
+    vi.mocked(fetchTxStatus).mockResolvedValue(null);
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    // Mined, but the proof cannot be checked right now: never revoke a mined payment.
+    vi.mocked(fetchTxStatus).mockResolvedValue(MINED);
+    vi.mocked(verifyMined).mockResolvedValue(null);
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    vi.mocked(fetchTxStatus).mockResolvedValue(net("MINED", { blockHeight: 900_000 }));
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    expect((await getCooks()).map((c) => c.id)).toEqual(["frogrun"]);
+
+    // Proof holds → confirmed, and from then on nothing takes it back.
+    vi.mocked(fetchTxStatus).mockResolvedValue(MINED);
+    vi.mocked(verifyMined).mockResolvedValue(900_000);
+    expect(await checkCookPayment(db, cook, late)).toBe("confirmed");
+    vi.mocked(fetchTxStatus).mockResolvedValue(net("REJECTED"));
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    expect((await getCooks()).map((c) => c.id)).toEqual(["frogrun"]);
+  });
+
+  it("a payment still not in a block long after it should be takes the cook back", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const payment = await payFee("frogrun", builder);
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
+    const created = (
+      db.prepare("SELECT created_at FROM cooks WHERE id = 'frogrun'").get() as {
+        created_at: string;
+      }
+    ).created_at;
+    const late = Date.parse(`${created.replace(" ", "T")}Z`) + REVOKE_AFTER_MS + 60_000;
+    vi.mocked(fetchTxStatus).mockResolvedValue(net("NOT_FOUND"));
+    expect(
+      await checkCookPayment(db, { id: "frogrun", txid: payment.txid, createdAt: created }, late)
+    ).toBe("revoked");
+    expect(await getCooks()).toEqual([]);
+  });
+
+  it("a cook cannot be forked for money until its own payment is confirmed", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("Froge", ""), builder);
+    const parentPayment = await payFee("froge", builder);
+    expect(await activate("froge", parentPayment, builder)).toEqual({ ok: true });
+
+    const forker = PrivateKey.fromRandom();
+    const fork = await postAs(forkPostText("FrogRun", "Froge", ""), forker);
+    const ask = () =>
+      quoteCookFee(db, {
+        cookId: "frogrun",
+        claimPostId: fork.id,
+        platformAddress: PLATFORM,
+        secret: cookQuoteSecret() as string,
+      });
+    expect(await ask()).toEqual({ ok: false, reason: "parent_confirming" });
+    expect(confirmCook(db, "froge", parentPayment.txid, 900_000, null)).toBe(true);
+    expect(await ask()).toMatchObject({ ok: true });
+  });
+
+  it("refuses a signed quote for less than the fee in force", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const payment = await payFee("frogrun", builder);
+    const { readCookPayment } = await import("@/lib/cook-payment");
+    const read = await readCookPayment(payment.rawTx, payment.txid);
+    if (!read) throw new Error("unreadable payment");
+    const input = {
+      cookId: "frogrun",
+      txid: payment.txid,
+      payerAddress: addressOf(builder),
+      payerPubkey: pubkeyOf(builder),
+      proof: {
+        outputs: read.outputs,
+        recordCook: read.recordCook,
+        recordBooter: read.recordBooter,
+        recordPostId: read.recordPostId,
+        quote: payment.quote,
+      },
+    };
+    // The same honest payment, judged by a server whose fee is higher than the quote.
+    expect(activateCook(db, { ...input, minFeeSats: FEE + 1 })).toEqual({
+      ok: false,
+      reason: "underpaid",
+    });
+    expect(activateCook(db, { ...input, minFeeSats: FEE })).toEqual({ ok: true });
   });
 
   it("a fork needs a live parent, and a live name just files the post", async () => {

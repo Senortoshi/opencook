@@ -29,11 +29,18 @@ describe("boostCreatorPubkey — who gets the creator share of a boost", () => {
   function cook(
     id: string,
     founderPostId: number,
-    opts: { status?: "live" | "pending"; paid?: boolean } = {}
+    opts: { status?: "live" | "pending"; paid?: boolean; confirmed?: boolean } = {}
   ): void {
     db.prepare(
-      "INSERT INTO cooks (id, name, founder_post_id, status, activation_txid) VALUES (?, ?, ?, ?, ?)"
-    ).run(id, id, founderPostId, opts.status ?? "live", opts.paid === false ? null : `tx_${id}`);
+      "INSERT INTO cooks (id, name, founder_post_id, status, activation_txid, confirmed_height) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run(
+      id,
+      id,
+      founderPostId,
+      opts.status ?? "live",
+      opts.paid === false ? null : `tx_${id}`,
+      opts.paid === false || opts.confirmed === false ? null : 900_000
+    );
     db.prepare("INSERT INTO cook_posts (post_id, cook_id) VALUES (?, ?)").run(founderPostId, id);
   }
   function fileInto(id: string, postId: number): void {
@@ -76,6 +83,16 @@ describe("boostCreatorPubkey — who gets the creator share of a boost", () => {
     const idea = post(poster, "OCfrogrun add a hat");
     fileInto("frogrun", idea);
     expect(boostCreatorPubkey(db, idea, poster)).toBe(poster);
+  });
+
+  it("a paid cook whose payment is not in a block yet has no builder: the author is paid", () => {
+    const first = post(builder);
+    cook("frogrun", first, { confirmed: false });
+    const idea = post(poster);
+    fileInto("frogrun", idea);
+    expect(boostCreatorPubkey(db, idea, poster)).toBe(poster);
+    db.prepare("UPDATE cooks SET confirmed_height = 900000 WHERE id = 'frogrun'").run();
+    expect(boostCreatorPubkey(db, idea, poster)).toBe(builder);
   });
 
   it("falls back to the author when the founding post has no usable key", () => {

@@ -110,7 +110,7 @@ describe("executeBoot — free-boot idempotency (Step 8)", () => {
       .prepare("INSERT INTO posts (content, author_name, pubkey) VALUES (?, ?, ?)")
       .run("OCfrogrun spawn", "anon_builder", builderPubkey).lastInsertRowid as number;
     db.prepare(
-      "INSERT INTO cooks (id, name, founder_post_id, status, activation_txid) VALUES ('frogrun', 'FrogRun', ?, 'live', ?)"
+      "INSERT INTO cooks (id, name, founder_post_id, status, activation_txid, confirmed_height) VALUES ('frogrun', 'FrogRun', ?, 'live', ?, 900000)"
     ).run(first, "c".repeat(64));
     // Post 1 (by `creatorPubkey`) is an idea posted into the builder's cook.
     db.prepare("INSERT INTO cook_posts (post_id, cook_id) VALUES (1, 'frogrun')").run();

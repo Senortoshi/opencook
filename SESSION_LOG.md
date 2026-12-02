@@ -2,6 +2,17 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 (fourth entry) — Cook payments: instant, then final at the block
+
+- **Category:** security, money path (cooks). Cook payments stay switched off.
+- **Research first:** the broadcast service's status lookup returns seen / mined / competing transactions and a merkle proof (called live on today's test post). Earlier decisions re-read for the fee split: the 15% returning to a new cook's payer is the settled builder rule; the real hole is the 80% falling back to the payer while the pool is empty.
+- **Contributor chose instant** over waiting for a block.
+- **Built:** `services/bsv/tx-status.ts` (+test), `services/bsv/cook-confirm-sweep.ts`; `cooks-db.ts` (`confirmed_height`, `merkle_path`, `payment_checked_at`, `confirmCook`, `revokeCook`, `unconfirmedCooks`, fee floor, `parentConfirming`); `actions.ts` `activateFork`; `creator.ts` (builder only once confirmed); `cook-fee.ts` and `api/boot-shares` (`parent_confirming`); `api/posts` starts the sweep; `fork-pay.ts` retries `not_seen`; `ForkModal.tsx` and `PostList.tsx` messages; `Cook.confirming`.
+- **Found in my own work and fixed before commit:** a mined payment that still listed a losing rival was classed as contested, which would have let the deadline revoke a mined cook.
+- **Tests:** 295 unit + 67 integration pass. New: seen / not seen / contested / refused, revoke and name freed, silence never revokes, mined never revoked, deadline revoke, no paid fork of an unconfirmed parent, fee floor.
+- **Not done:** not deployed to Railway (adds three columns to `cooks` on first start); not re-audited; no real payment made; nothing checked in a browser. Still open: refuse quotes while the pool is empty, first-mined-wins between two payers, reusable lost fees, server-kept quotes, the `app` check on the payment record, the off-switch default.
+- **Next:** contributor's go on "refuse cook quotes while the pool is empty", then the remaining items, then a second audit.
+
 ## 2026-12-02 (third entry) — Domain attached, wallet-state fix, boost replay fix, cook-payment audit
 
 - **Category:** security, deployment.

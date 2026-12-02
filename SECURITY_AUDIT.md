@@ -319,14 +319,19 @@ coin. Fixed with `src/lib/process-state.ts` (state kept on `globalThis`).
 Confirmed on the live site: after a free boost the health check showed 1,300 sats
 spent and the right balance.
 
-### Open — cook payments (none fixed; all need the owner)
-- **CP-3 (high at a 1 BSV fee):** a cook goes live on an unconfirmed payment and
-  is never rechecked; a payer who double-spends keeps the cook and the fee.
-  Whether miners let this through in practice was not verified.
-- **CP-4 (medium):** the signed quote carries no fee, time or deployment, and
-  `activateCook` never compares the paid total with the current fee. Another run
-  holding the same wallet key with a lower `COOK_FEE_SATS` signs quotes this
-  server accepts.
+### CP-3: cook live on an unconfirmed payment, never rechecked — FIXED IN CODE 2026-12-02 (not re-audited)
+A payer who double-spent kept the cook and the fee. Now: live at once on a
+payment the network has seen with nothing competing; followed until it is in a
+block and its merkle proof checks against a header from a second service;
+revoked if refused or not mined within three hours; no builder and no paid
+forks until confirmed. See DECISIONS "Built: a paid cook is live at once and
+final at the block".
+
+### CP-4: paid total never compared with the current fee — FIXED IN CODE 2026-12-02 (not re-audited)
+`activateCook` refuses a quote below `cookFeeSats`. The quote still carries no
+time or deployment tag.
+
+### Open — cook payments (need the owner)
 - **CP-5 (medium, design):** for a new cook the fee boosts the payer's own claim
   post, so with an empty pool (always, while `LAUNCH_TS` is unset) 95% comes
   straight back to the payer. A name costs 5% of the fee.
