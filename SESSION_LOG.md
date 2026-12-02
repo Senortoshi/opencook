@@ -2,6 +2,15 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 — Boosts on the preview: cause found, Railway chosen, cook payments off-switch
+
+- **Category:** deployment, safety switch.
+- **Found:** every boost on the Vercel preview fails because there is no wallet key (`/api/boot-shares` → 503 "Server wallet not configured"). A key was not added there: the throwaway database would reset free-boost grants and used-payment records on each restart.
+- **Decided by the contributor:** move the site to Railway (DECISIONS "Working deployment moves to Railway"; replaces the Vercel choice).
+- **Built:** `COOK_PAYMENTS_DISABLED` off-switch — new `src/lib/cook-switch.ts` (+test); checked in `actions.ts` `activateFork` and `api/boot-shares/route.ts`; `page.tsx` passes `cooksOpen` to `Feed.tsx`, which hides "Start a cook" (`SideMenu.tsx`, `PostForm`) and "Fork" (`PostList.tsx` `CookHeader`). tsc clean, 280 unit + 60 integration tests pass. Not checked in a browser with the switch on.
+- **Not done:** nothing is on Railway yet. The Railway CLI is installed but not signed in; the contributor has to run `railway login`. Boosts still fail on the live site.
+- **Next:** after sign-in: `railway init`, add the volume, set variables, `railway up`, check a post and a boost, then move the domain. The contributor adds the wallet key in Railway themselves. Owner still to answer: second site on the same on-chain record; sign-off for cook payments.
+
 ## 2026-12-01 (fifth entry) — Mock, third pass; posting proven through the new compose box
 
 - **Category:** UI (display only) plus an end-to-end check. On `feature/spawn-projects`.

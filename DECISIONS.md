@@ -615,7 +615,17 @@ After the first pass the contributor said the build "looks nothing like the mock
 - **Checked:** `tsc` and Biome clean; 275 unit and 60 integration tests pass; rendered at 320, 390 and 1280px; a scripted walk of menu, cook, fork, start a cook, search and account at six widths showed no errors and no sideways overflow; plus → Ask AI, the wallet button and the Manifesto CTA were clicked through. **Not checked:** recording and transcribing states, the Install row, the locked and in-app-browser states of the wallet button, an actual post or boost, a real iPhone or Android phone, the keyboard up.
 - **Still not built from the mock:** header search icon, the rest of the plus menu (Search, Start a cook, How it works), the "New here?" line, the cook's pinned idea line, cook icons and account row in the menu, "Show more", the hold menu, the wallet sheet.
 
-## Contributor's choice for a working deployment: stay on Vercel, real coins (2026-12-01) — CHOSEN BY THE CONTRIBUTOR, NOT STARTED, OWNER NOT YET ASKED
+## Working deployment moves to Railway (2026-12-02) — CHOSEN BY THE CONTRIBUTOR, REPLACES THE VERCEL CHOICE BELOW, OWNER NOT YET ASKED
+
+The contributor reported that boosts do not work on the Vercel preview and asked for all of them to work. Checked on the live preview: `/api/health` reports `no_server_wif`, and `/api/boot-shares` answers 503 "Server wallet not configured", so every boost fails before any payment is built. Asked again where the site should run, the contributor chose **Railway**. This replaces the "stay on Vercel" choice in the entry below; the async database rewrite it described is dropped.
+
+- **Why not just add a wallet key on Vercel.** The preview database is a throwaway file. The free-boost grants (`boot_grants`), the record of used payment transactions and the daily spend ceiling would all reset on every restart, so a funded wallet there could be drained by repeated free boosts and a payment could be recorded twice. A wallet key goes only on a host with a lasting disk.
+- **Why Railway.** The repo already runs there unchanged: `railway.toml`, the `/data` volume, `DATABASE_PATH`, and the genesis seed on first boot. No code rewrite.
+- **Still the owner's to decide** (unchanged from the entry below): a second site writing into the same on-chain record, and sign-off plus audit before starting or forking a cook is offered to real users with real coins.
+- **Wallet key.** Set by the contributor in Railway's own settings, never pasted into a session or committed.
+- **Off-switch for cook payments (built 2026-12-02).** `COOK_PAYMENTS_DISABLED=true` (`src/lib/cook-switch.ts`, unit-tested) makes the server refuse to quote a cook fee (`/api/boot-shares?cook=` → 503 `COOKS_CLOSED`) and refuse to take a cook live (`activateFork` → `closed`), and the page hides "Start a cook", "Fork" and the unfinished-fork rows (`page.tsx` passes `cooksOpen` to `Feed`). Reading cooks, posting into them and ordinary boosts are untouched. Unset = open, so local work and tests are unchanged. It is set on the Railway deployment until the audit and the owner's sign-off exist. A spawn or fork post typed by hand still records a claim; a claim holds no name and moves no money.
+
+## Contributor's choice for a working deployment: stay on Vercel, real coins (2026-12-01) — SUPERSEDED 2026-12-02 BY THE ENTRY ABOVE (was: chosen by the contributor, not started, owner not yet asked)
 
 Asked where the working version should run and on which coins, the contributor chose **Vercel** (over Fly.io and Railway) and **real coins** (over test coins). This entry records the choice and what it requires. Nothing below is built.
 

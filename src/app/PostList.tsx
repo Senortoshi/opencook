@@ -324,13 +324,15 @@ function CookHeader({
         <span className="text-zinc-300">{cookTagFor(cook.name)}</span>
       </p>
       <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          onClick={onFork}
-          className="rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-amber-400"
-        >
-          Fork
-        </button>
+        {onFork && (
+          <button
+            type="button"
+            onClick={onFork}
+            className="rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-amber-400"
+          >
+            Fork
+          </button>
+        )}
         {cook.liveUrl && (
           <a
             href={cook.liveUrl}

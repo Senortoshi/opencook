@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { cookQuoteSecret } from "@/lib/cook-quote";
+import { cookPaymentsDisabled } from "@/lib/cook-switch";
 import { cookIdFrom } from "@/lib/cooks";
 import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
@@ -53,6 +54,12 @@ export async function GET(req: NextRequest) {
   // must agree with it.
   const cookParam = searchParams.get("cook");
   if (cookParam !== null) {
+    if (cookPaymentsDisabled()) {
+      return NextResponse.json(
+        { error: "Starting a cook is not open here yet", code: "COOKS_CLOSED" },
+        { status: 503 }
+      );
+    }
     const cookId = cookIdFrom(cookParam);
     const claimPostId = parseInt(searchParams.get("claim") ?? "", 10);
     const secret = cookQuoteSecret();

@@ -67,9 +67,12 @@ function pruneOptimistic(optimisticPosts: OptimisticPost[], serverPosts: Post[])
 function FeedContent({
   initialPosts,
   initialBootboard,
+  cooksOpen,
 }: {
   initialPosts: Post[];
   initialBootboard: BootboardData;
+  /** False when paying to start or fork a cook is switched off (lib/cook-switch). */
+  cooksOpen: boolean;
 }) {
   const { identity, isLoading: identityLoading, requestSaveRecovery } = useIdentityContext();
   const { bootError } = useBootContext();
@@ -704,9 +707,9 @@ function FeedContent({
         activeCookId={activeCook?.id ?? null}
         cookUnread={cookUnread}
         onOpenCook={openCook}
-        pendingForks={pendingForks}
+        pendingForks={cooksOpen ? pendingForks : []}
         onResumeFork={(fork) => setForkTarget({ resume: fork })}
-        onStartCook={openStartCook}
+        onStartCook={cooksOpen ? openStartCook : undefined}
         onOpenPost={handleOpenPost}
         searchFocusTick={searchFocusTick}
         accountName={accountName}
@@ -769,7 +772,9 @@ function FeedContent({
             bootPrice={bootPrice}
             freeBootsRemaining={freeBootsRemaining}
             cook={activeCook}
-            onFork={() => activeCook && setForkTarget({ parent: activeCook })}
+            onFork={
+              cooksOpen ? () => activeCook && setForkTarget({ parent: activeCook }) : undefined
+            }
             onOpenCookId={openCookById}
             jumpPostId={jumpPostId}
           />
@@ -881,7 +886,7 @@ function FeedContent({
                 agentHighlight={agentHighlight}
                 cook={activeCook}
                 onSearch={openSearch}
-                onStartCook={openStartCook}
+                onStartCook={cooksOpen ? openStartCook : undefined}
               />
             </div>
           </div>
@@ -948,9 +953,11 @@ function FeedContent({
 function FeedOrWelcomeGate({
   initialPosts,
   initialBootboard,
+  cooksOpen,
 }: {
   initialPosts: Post[];
   initialBootboard: BootboardData;
+  cooksOpen: boolean;
 }) {
   const { awaitingWelcomeGate, acceptRestoredIdentity } = useIdentityContext();
 
@@ -958,15 +965,23 @@ function FeedOrWelcomeGate({
     return <HomeScreenWelcomeGate onRestore={acceptRestoredIdentity} />;
   }
 
-  return <FeedContent initialPosts={initialPosts} initialBootboard={initialBootboard} />;
+  return (
+    <FeedContent
+      initialPosts={initialPosts}
+      initialBootboard={initialBootboard}
+      cooksOpen={cooksOpen}
+    />
+  );
 }
 
 export function Feed({
   posts: initialPosts,
   bootboard: initialBootboard,
+  cooksOpen = true,
 }: {
   posts: Post[];
   bootboard: BootboardData;
+  cooksOpen?: boolean;
 }) {
   return (
     <BootProvider>
@@ -974,7 +989,11 @@ export function Feed({
         <InstallProvider>
           <SignInModal />
           <InAppPromptModal />
-          <FeedOrWelcomeGate initialPosts={initialPosts} initialBootboard={initialBootboard} />
+          <FeedOrWelcomeGate
+            initialPosts={initialPosts}
+            initialBootboard={initialBootboard}
+            cooksOpen={cooksOpen}
+          />
         </InstallProvider>
       </IdentityProvider>
     </BootProvider>

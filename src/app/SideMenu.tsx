@@ -71,7 +71,8 @@ interface SideMenuProps {
   pendingForks: PendingFork[];
   onResumeFork: (fork: PendingFork) => void;
   /** Open the "Start a cook" screen (it does its own sign-in check). */
-  onStartCook: () => void;
+  /** Absent when starting a cook is switched off: the button is not shown. */
+  onStartCook?: () => void;
   /** Open the feed at a post found by search. */
   onOpenPost: (post: Post) => void;
   /** Goes up by one each time search is asked for from outside (header, "+" menu). */
@@ -386,13 +387,15 @@ export function SideMenu({
 
             <span className="flex items-center justify-between px-2.5 pb-1.5 pt-4">
               <span className="text-[13px] text-zinc-500">Cooks</span>
-              <button
-                type="button"
-                onClick={() => go(onStartCook)}
-                className="-my-2 -mr-1.5 rounded-full px-2 py-2 text-[13px] font-medium text-amber-400 transition-colors hover:text-amber-300"
-              >
-                Start a cook
-              </button>
+              {onStartCook && (
+                <button
+                  type="button"
+                  onClick={() => go(onStartCook)}
+                  className="-my-2 -mr-1.5 rounded-full px-2 py-2 text-[13px] font-medium text-amber-400 transition-colors hover:text-amber-300"
+                >
+                  Start a cook
+                </button>
+              )}
             </span>
             {cooks.map((cook) => {
               const unread = cookUnread[cook.id] ?? 0;

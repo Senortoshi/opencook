@@ -1,3 +1,4 @@
+import { cookPaymentsDisabled } from "@/lib/cook-switch";
 import { getBootboard, getPosts } from "./actions";
 import { Feed } from "./Feed";
 
@@ -17,7 +18,7 @@ export default async function Home() {
     // Fully black background (combines with themeColor "#000000" so both the
     // iOS PWA status-bar zone and Safari's URL bar read black).
     <div className="h-[100dvh] text-white overflow-hidden touch-pan-x touch-pan-y overscroll-none bg-black">
-      <Feed posts={posts} bootboard={bootboard} />
+      <Feed posts={posts} bootboard={bootboard} cooksOpen={!cookPaymentsDisabled()} />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { screenContent } from "@/lib/content-filter";
 import { contentId } from "@/lib/content-id";
 import { readCookPayment } from "@/lib/cook-payment";
 import { cookQuoteSecret, isCookQuote, verifyCookQuote } from "@/lib/cook-quote";
+import { cookPaymentsDisabled } from "@/lib/cook-switch";
 import { spawnMessage } from "@/lib/cooks";
 import {
   activateCook,
@@ -340,6 +341,8 @@ export async function activateFork(
   ) {
     return { ok: false, reason: "bad_input" };
   }
+  // Off-switch for a deployment where these payments are not yet signed off.
+  if (cookPaymentsDisabled()) return { ok: false, reason: "closed" };
   const quote = proof.quote;
   const pubkey = normalizePubkey(payerPubkey);
   if (!pubkey) return { ok: false, reason: "bad_input" };
