@@ -2,6 +2,15 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 (second entry) — First deploy on Railway
+
+- **Category:** deployment. No code changed.
+- **Done:** contributor signed in to the Railway CLI and took a paid plan (the trial had expired; project creation is refused until then). Created project + service `opencook`, a volume mounted at `/data`, variables `COOK_PAYMENTS_DISABLED=true` and `DATABASE_PATH=/data/local.db`, deployed the working folder of `feature/spawn-projects` with `railway up`. Address: `https://opencook-production-1e4b05c4.up.railway.app`.
+- **Checked:** build passed (Dockerfile); first boot seeded the genesis database onto the volume; home page 200; `/api/posts` serves from post 2006 down.
+- **Not done:** no wallet key yet, so `/api/health` is 503 (`no_server_wif`, `wallet_low`) and `/api/boot-shares` is 503 "Server wallet not configured" — posts save without an on-chain record and boosts fail, same as on Vercel. No post or boost tested. Domain not moved. `ANTHROPIC_API_KEY` / `GROQ_API_KEY` not set (Ask AI and the mic are off).
+- **Note:** the deploy uploaded the working folder, so it includes the parked untracked files (`github-reader`, `network`); they are not wired into anything. `railway.toml` is past Railway's stated cut-off date for that file format (2026-12-01) but was still read on this deploy.
+- **Next:** contributor adds `BSV_SERVER_WIF` in the Railway dashboard (dedicated, funded key) → service redeploys → test one post (gets a tx id) and one boost → move the domain. Owner questions from the entry below still open.
+
 ## 2026-12-02 — Boosts on the preview: cause found, Railway chosen, cook payments off-switch
 
 - **Category:** deployment, safety switch.

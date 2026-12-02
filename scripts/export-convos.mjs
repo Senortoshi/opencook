@@ -44,6 +44,8 @@ const REDACTIONS = [
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g, "[api-key]"],
   [/\bAKIA[0-9A-Z]{16}\b/g, "[api-key]"],
   [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[token]"],
+  // Sign-in links (OAuth): the query string carries one-time login values
+  [/https?:\/\/[^\s"'`<>]*\/oauth\/[^\s"'`<>]*/g, "[sign-in-link]"],
   // NAME=value for anything that reads like a secret
   [
     /\b([A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSPHRASE|WIF)[A-Z0-9_]*)\s*=\s*["']?[^\s"'`]{8,}/g,
