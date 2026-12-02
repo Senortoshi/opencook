@@ -10,6 +10,7 @@
 - **Fixed — boost payment could be recorded many times** (CP-1): `/api/boot-confirm` trims the txid once and uses that value everywhere; failing test written first.
 - **Audit of cook payments:** not safe to switch on. Seven open findings (CP-3 to CP-9) in SECURITY_AUDIT.md; none fixed, they need owner decisions. `COOK_PAYMENTS_DISABLED=true` stays on Railway. No real start or fork was attempted.
 - **Tests:** 285 unit + 61 integration pass; tsc and Biome clean on the changed files.
+- **Still wrong, not fixed:** right after any restart the health check's balance reads about double until the next block. The explorer's unspent list keeps a confirmed coin that an unconfirmed transaction has already spent, and the wallet's own spent list is in memory, so it is empty after a restart. Seen after the second deploy (199,996,773 shown; 99,997,906 real). The first spend after a restart may pick the spent coin; the wallet's double-spend retry is meant to recover, not tested here.
 - **Not done:** Ask AI / mic keys on Railway (contributor adds them); real-phone check; the open cook findings; moving most of the 1 BSV off the server key.
 - **Next:** contributor saves the DNS records → check the domain and certificate. Then the owner's answers on CP-3 to CP-7 before any more cook-payment work.
 
