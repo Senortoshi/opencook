@@ -19,6 +19,8 @@
  * guarantee protects already-accepted posts. See DECISIONS.md all-posts-on-chain.
  */
 
+import { processState } from "./process-state";
+
 // ~$0.20/day at ~$11.62/BSV (2026-06-19). Env-adjustable.
 const DEFAULT_DAILY_SPEND_SATS = 1_721_170;
 
@@ -43,28 +45,29 @@ function dailyLimitSats(): number {
   return Number.isFinite(v) && v > 0 ? v : DEFAULT_DAILY_SPEND_SATS;
 }
 
-let _spentSats = 0;
-let _dayKey = "";
+// One counter for the whole process — see process-state.ts for why a plain
+// module variable is not enough.
+const state = processState("server-spend-budget", () => ({ spentSats: 0, dayKey: "" }));
 
 function rollDay(): void {
   const today = new Date().toISOString().slice(0, 10); // UTC YYYY-MM-DD
-  if (today !== _dayKey) {
-    _dayKey = today;
-    _spentSats = 0;
+  if (today !== state.dayKey) {
+    state.dayKey = today;
+    state.spentSats = 0;
   }
 }
 
 /** True if `sats` more spend fits under today's ceiling. Does NOT consume. */
 export function hasDailyBudget(sats: number): boolean {
   rollDay();
-  return _spentSats + sats <= dailyLimitSats();
+  return state.spentSats + sats <= dailyLimitSats();
 }
 
 /** Record sats the server wallet actually spent today. */
 export function recordDailySpend(sats: number): void {
   if (sats <= 0) return;
   rollDay();
-  _spentSats += sats;
+  state.spentSats += sats;
 }
 
 /** Current spend status (observability). */
@@ -76,8 +79,8 @@ export function dailySpendStatus(): {
   rollDay();
   const limit = dailyLimitSats();
   return {
-    spentSats: _spentSats,
+    spentSats: state.spentSats,
     limitSats: limit,
-    remainingSats: Math.max(0, limit - _spentSats),
+    remainingSats: Math.max(0, limit - state.spentSats),
   };
 }

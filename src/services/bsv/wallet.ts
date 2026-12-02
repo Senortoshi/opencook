@@ -6,12 +6,16 @@
  */
 
 import { type LockingScript, P2PKH, PrivateKey, SatoshisPerKilobyte, Transaction } from "@bsv/sdk";
+import { processState } from "@/lib/process-state";
 
 let _serverKey: PrivateKey | null = null;
 
 // ── Transaction Mutex ──────────────────────────────────────────
 // Only one buildAndBroadcast call executes at a time. Others queue.
-let _txMutexChain: Promise<void> = Promise.resolve();
+// The lock lives in process-wide state (process-state.ts): the API routes and
+// the server actions load separate copies of this module, and a lock per copy
+// would let two spends pick the same coin.
+const _mutex = processState("wallet-mutex", () => ({ chain: Promise.resolve() as Promise<void> }));
 
 function acquireTxMutex(): Promise<() => void> {
   let release: () => void = () => {};
@@ -19,9 +23,9 @@ function acquireTxMutex(): Promise<() => void> {
     release = resolve;
   });
   // Capture the current end of the chain as our "wait" point
-  const ticket = _txMutexChain.then(() => {});
+  const ticket = _mutex.chain.then(() => {});
   // Extend the chain: next caller waits until we call release()
-  _txMutexChain = _txMutexChain.then(() => gate);
+  _mutex.chain = _mutex.chain.then(() => gate);
   // When the previous operation finishes, hand back the release function
   return ticket.then(() => release);
 }
@@ -132,9 +136,16 @@ export const SERVER_FEE_BUFFER_SATS = 500;
 
 // ── UTXO Manager ────────────────────────────────────────────
 
-const _reserved = new Set<string>();
-const _pendingChange: UTXO[] = []; // 0-conf change outputs from recent txs
-const _spent = new Set<string>(); // UTXOs consumed as inputs — blacklist for stale WoC data
+// Process-wide (process-state.ts), for the same reason as the lock above: a
+// coin spent through one copy of this module must be known as spent in the other.
+const _utxoState = processState("wallet-utxos", () => ({
+  reserved: new Set<string>(),
+  pendingChange: [] as UTXO[], // 0-conf change outputs from recent txs
+  spent: new Set<string>(), // UTXOs consumed as inputs — blacklist for stale WoC data
+}));
+const _reserved = _utxoState.reserved;
+const _pendingChange = _utxoState.pendingChange;
+const _spent = _utxoState.spent;
 
 function utxoKey(txHash: string, txPos: number): string {
   return `${txHash}:${txPos}`;

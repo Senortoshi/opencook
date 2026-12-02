@@ -328,6 +328,44 @@ describe("boot-confirm route — rejection paths", () => {
     expect(respBody.error).toMatch(/already recorded/i);
   });
 
+  it("returns 409 for replay with whitespace around the txid (one payment, one record)", async () => {
+    vi.mocked(broadcastTx).mockResolvedValue(ARC_ALREADY_KNOWN as never);
+
+    const creatorKey = PrivateKey.fromRandom();
+    const creatorAddr = creatorKey.toPublicKey().toAddress().toString();
+    const postId = insertSignedPost(creatorKey.toPublicKey().toString());
+
+    const { txHex, txid, booterKey } = await buildValidBootTx(TEST_PLATFORM_ADDR, creatorAddr);
+    const base = {
+      postId,
+      rawTx: txHex,
+      booterPubkey: booterKey.toPublicKey().toString(),
+      signature: signBootMessage(booterKey, postId, txid),
+      booterName: "anon_pad",
+    };
+
+    // The first submission is the padded one: stored as typed, it would be
+    // invisible to a replay check that looks up the trimmed txid.
+    const first = await POST(makeRequest({ ...base, txid: ` ${txid}` }, nextIp()));
+    expect(first.status).toBe(200);
+
+    for (const padded of [txid, `${txid} `, `\t${txid}\n`, ` ${txid}`]) {
+      const res = await POST(makeRequest({ ...base, txid: padded }, nextIp()));
+      expect(res.status).toBe(409);
+    }
+
+    const boots = db
+      .prepare("SELECT COUNT(*) AS n FROM bootboard WHERE post_id = ?")
+      .get(postId) as {
+      n: number;
+    };
+    expect(boots.n).toBe(1);
+    const stored = db
+      .prepare("SELECT DISTINCT txid FROM payouts WHERE txid LIKE ?")
+      .all(`%${txid}%`);
+    expect(stored).toEqual([{ txid }]);
+  });
+
   it("returns 422 BOOT_UNDERPAID when platform receives less than conservation floor", async () => {
     vi.mocked(broadcastTx).mockResolvedValue(ARC_ALREADY_KNOWN as never);
 

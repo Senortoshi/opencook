@@ -4,6 +4,8 @@
  * Fine for a single Next.js server process as a first line of defense.
  */
 
+import { processState } from "./process-state";
+
 interface RateLimitEntry {
   timestamps: number[];
   /** The window this key is limited on — stored so cleanup prunes each key
@@ -11,10 +13,15 @@ interface RateLimitEntry {
   windowMs: number;
 }
 
-const store = new Map<string, RateLimitEntry>();
+// One store for the whole process (process-state.ts): otherwise the API routes
+// and the server actions would each count against their own copy.
+const shared = processState("rate-limit", () => ({
+  store: new Map<string, RateLimitEntry>(),
+  cleanupScheduled: false,
+}));
+const store = shared.store;
 
 // Clean up expired entries every 60 seconds to prevent unbounded memory growth.
-let cleanupScheduled = false;
 
 // Prune each entry against ITS OWN window. The old behaviour captured the
 // FIRST caller's windowMs and applied it to every key — so with a 60s-window
@@ -33,8 +40,8 @@ function pruneStore(now: number): void {
 }
 
 function scheduleCleanup() {
-  if (cleanupScheduled) return;
-  cleanupScheduled = true;
+  if (shared.cleanupScheduled) return;
+  shared.cleanupScheduled = true;
   const interval = setInterval(() => pruneStore(Date.now()), 60_000);
   // Don't keep the event loop alive just for cleanup (clean test/process exit).
   interval.unref?.();

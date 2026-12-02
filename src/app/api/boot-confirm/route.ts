@@ -24,17 +24,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { postId, txid, rawTx, booterPubkey, signature, booterName } = body;
+  const { postId, txid: txidInput, rawTx, booterPubkey, signature, booterName } = body;
 
   if (!Number.isInteger(postId) || postId <= 0) {
     return NextResponse.json({ error: "Invalid postId" }, { status: 400 });
   }
-  if (typeof txid !== "string" || txid.trim().length === 0) {
+  if (typeof txidInput !== "string" || txidInput.trim().length === 0) {
     return NextResponse.json({ error: "Missing txid" }, { status: 400 });
   }
+  // ONE spelling of the txid from here on. The replay check below looks the
+  // txid up, and the insert at the bottom stores it: if one used the trimmed
+  // value and the other the value as typed, a payment submitted as " <txid>"
+  // would be stored padded, never found again, and could be recorded any number
+  // of times (found by audit 2026-12-02). Upper-case hex is still refused by
+  // the hash(rawTx) check, which compares against the lower-case hash.
+  const txid: string = txidInput.trim();
 
   // Validate txid format: must be exactly 64 hex characters
-  if (!/^[a-fA-F0-9]{64}$/.test(txid.trim())) {
+  if (!/^[a-fA-F0-9]{64}$/.test(txid)) {
     return NextResponse.json({ error: "Invalid txid format" }, { status: 400 });
   }
 
@@ -46,9 +53,9 @@ export async function POST(req: NextRequest) {
   }
 
   // Replay protection: reject if this txid was already recorded
-  const existingPayout = db
-    .prepare("SELECT id FROM payouts WHERE txid = ? LIMIT 1")
-    .get(txid.trim()) as { id: number } | undefined;
+  const existingPayout = db.prepare("SELECT id FROM payouts WHERE txid = ? LIMIT 1").get(txid) as
+    | { id: number }
+    | undefined;
   if (existingPayout) {
     return NextResponse.json({ error: "Transaction already recorded" }, { status: 409 });
   }
@@ -111,7 +118,7 @@ export async function POST(req: NextRequest) {
 
     // Bind rawTx to claimed txid — prevents substitution attacks
     const parsedTxid = parsed.id("hex") as string;
-    if (parsedTxid !== txid.trim()) {
+    if (parsedTxid !== txid) {
       return NextResponse.json({ error: "rawTx does not match txid" }, { status: 400 });
     }
 

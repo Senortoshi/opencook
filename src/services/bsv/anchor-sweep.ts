@@ -15,6 +15,7 @@
  * NOT a double-pay. See DECISIONS.md "Durable post-retry: timeout => re-sweep".
  */
 import { db as defaultDb } from "@/lib/db";
+import { processState } from "@/lib/process-state";
 import { postLogCostSats, recordDailySpend } from "@/lib/server-spend-budget";
 import { logPostOnChain } from "./onchain";
 
@@ -36,20 +37,26 @@ const MIN_AGE_SECONDS = 90;
 const BASE_BACKOFF_MS = 15_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 
-let sweepInFlight = false;
+// Shared by the whole process (process-state.ts): the sweep is started from
+// both an API route and a server action, which are separate copies of this
+// module — without this, "single-flight" was really "one per copy".
+const sweepState = processState("anchor-sweep", () => ({
+  inFlight: false,
+  nextAttemptAt: new Map<number, number>(),
+  attemptCount: new Map<number, number>(),
+}));
 // postId -> earliest retry ts (ms). In-memory: lost on restart, which just means
 // an immediate retry after a deploy (desirable — a deploy may be the fix). No
 // thundering herd: single-flight + one broadcast per sweep.
-const nextAttemptAt = new Map<number, number>();
-const attemptCount = new Map<number, number>();
+const { nextAttemptAt, attemptCount } = sweepState;
 
 /**
  * Drain one straggler from the un-anchored queue. Fire-and-forget; never throws.
  * Safe to call on every request — single-flight makes concurrent calls no-ops.
  */
 export async function sweepOrphans(db: DB = defaultDb): Promise<void> {
-  if (sweepInFlight) return;
-  sweepInFlight = true;
+  if (sweepState.inFlight) return;
+  sweepState.inFlight = true;
   try {
     const rows = db
       .prepare(
@@ -94,7 +101,7 @@ export async function sweepOrphans(db: DB = defaultDb): Promise<void> {
   } catch (e) {
     console.error("OpenCook: orphan anchor sweep failed", e);
   } finally {
-    sweepInFlight = false;
+    sweepState.inFlight = false;
   }
 }
 

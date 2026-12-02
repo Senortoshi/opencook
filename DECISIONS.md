@@ -61,6 +61,10 @@
 - Works on Chrome, Safari, Edge; Firefox needs passphrase fallback
 - Medium implementation effort, best security/UX tradeoff
 
+## Server state that guards money lives on globalThis (settled 2026-12-02)
+
+A production build gives the API routes and the server actions separate copies of every server module (proven on a local build: a module-level log line fired twice). Module-level variables are therefore not one-per-process. Anything that guards money or limits abuse — the wallet's spend lock, spent-coin list and unconfirmed change, the daily-spend counter, the rate-limit store, the anchor sweep's single-flight state — is held through `processState(name, init)` in `src/lib/process-state.ts`, which keeps it on `globalThis`. Caches that are allowed to be stale (prices, weights, the health snapshot) were left as they are. New state of the first kind must use the helper. Not done: `serverExternalPackages` or other build-level ways to force one copy — the helper is smaller and does not depend on the bundler.
+
 ## Self-Funded Posting (settled)
 
 - Server pays for posts by default (~0.00001 BSV per post)

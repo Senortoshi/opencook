@@ -289,3 +289,56 @@ LAG (UI showed 7,071 vs 7,172 on chain/DB) caused by a stale read before the las
 free-boot payout row landed; the row exists (payout id 6347) and the figure
 self-corrects on the next poll — NOT an open bug, same poll-staleness class as the
 balance display fixed above.
+
+## Cook-payment audit + two fixes (2026-12-02)
+
+An audit of paying to start or fork a cook (read-only, one reviewer agent; branch
+`feature/spawn-projects`). **Verdict: not safe to switch on for a deployment that
+holds a real wallet key.** Cook payments stay off (`COOK_PAYMENTS_DISABLED`).
+
+### CP-1: boost-confirm replay by padding the txid — FIXED 2026-12-02
+`/api/boot-confirm` looked the txid up trimmed but stored it as typed. A payment
+first submitted as `" <txid>"` was stored padded, never matched by the replay
+check again, and could be recorded any number of times (each one a new boost row,
+earnings rows and extra pool weight). Not specific to cooks: it was live on every
+deployment. Reproduced with a failing integration test, then fixed by trimming the
+txid once at the top of the route and using that one value everywhere.
+Not changed: the request's `postId` is still not compared with the `post_id`
+inside the transaction's own record (with one record per payment the payer only
+chooses which post their own payment boosts).
+
+### CP-2: two copies of the server wallet's in-memory state — FIXED 2026-12-02
+A production build loads server modules once for the API routes and once for the
+page and its server actions (proven locally). The wallet's spend lock, its
+"already spent" list, its unconfirmed change, the daily-spend counter, the rate
+limiter and the anchor sweep's single-flight flag were plain module variables, so
+there were two of each. Seen on the live site as a health check reporting 0 spent
+after real spends and a balance that counted a spent coin. Worse in principle: a
+spend from a route (the anchor sweep) and one from an action could pick the same
+coin. Fixed with `src/lib/process-state.ts` (state kept on `globalThis`).
+Confirmed on the live site: after a free boost the health check showed 1,300 sats
+spent and the right balance.
+
+### Open — cook payments (none fixed; all need the owner)
+- **CP-3 (high at a 1 BSV fee):** a cook goes live on an unconfirmed payment and
+  is never rechecked; a payer who double-spends keeps the cook and the fee.
+  Whether miners let this through in practice was not verified.
+- **CP-4 (medium):** the signed quote carries no fee, time or deployment, and
+  `activateCook` never compares the paid total with the current fee. Another run
+  holding the same wallet key with a lower `COOK_FEE_SATS` signs quotes this
+  server accepts.
+- **CP-5 (medium, design):** for a new cook the fee boosts the payer's own claim
+  post, so with an empty pool (always, while `LAUNCH_TS` is unset) 95% comes
+  straight back to the payer. A name costs 5% of the fee.
+- **CP-6 (medium):** a name can be taken by someone who sees the claim post and
+  pays first; the slower payer loses the payment.
+- **CP-7 (medium):** a payment that went out but did not activate can only be
+  finished from the same browser's storage.
+- **CP-8 (low–medium):** the cook list cannot be reliably rebuilt from the chain
+  (fee and quote are not on-chain; `readBootRecord` does not check `app`; the
+  record carries no claim id).
+- **CP-9 (low):** the off-switch is open unless set to exactly `true`/`1`;
+  quotes are refused once the pool passes 5,000 contributors.
+- **Test gaps:** no test sends a fee payment through the real `/api/boot-confirm`,
+  none checks that `activateFork` or `/api/boot-shares` honour the switch, and
+  `fork-pay.ts` has no tests.

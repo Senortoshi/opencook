@@ -2,6 +2,17 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 (third entry) — Domain attached, wallet-state fix, boost replay fix, cook-payment audit
+
+- **Category:** security, deployment.
+- **Domain:** `fuckgatekeepers.com` and `www.fuckgatekeepers.com` attached to the Railway service. DNS still points at Vercel; the contributor has the records to add at the registrar (CNAME `www`, a TXT to verify, forwarding for the bare name).
+- **Fixed — two copies of wallet state** (SECURITY_AUDIT CP-2, DECISIONS "Server state that guards money lives on globalThis"): new `src/lib/process-state.ts` (+test); used in `wallet.ts`, `server-spend-budget.ts`, `rate-limit.ts`, `anchor-sweep.ts`. Cause proven on a local production build before changing anything; confirmed on the live site after deploy (health check shows 1,300 sats spent after a free boost, balance right).
+- **Fixed — boost payment could be recorded many times** (CP-1): `/api/boot-confirm` trims the txid once and uses that value everywhere; failing test written first.
+- **Audit of cook payments:** not safe to switch on. Seven open findings (CP-3 to CP-9) in SECURITY_AUDIT.md; none fixed, they need owner decisions. `COOK_PAYMENTS_DISABLED=true` stays on Railway. No real start or fork was attempted.
+- **Tests:** 285 unit + 61 integration pass; tsc and Biome clean on the changed files.
+- **Not done:** Ask AI / mic keys on Railway (contributor adds them); real-phone check; the open cook findings; moving most of the 1 BSV off the server key.
+- **Next:** contributor saves the DNS records → check the domain and certificate. Then the owner's answers on CP-3 to CP-7 before any more cook-payment work.
+
 ## 2026-12-02 (second entry) — First deploy on Railway
 
 - **Category:** deployment. No code changed.
