@@ -27,7 +27,8 @@ function createTestDb() {
     booted_at TEXT NOT NULL DEFAULT (datetime('now')), held_until TEXT, boosted_by_name TEXT,
     is_free INTEGER NOT NULL DEFAULT 0)`);
   db.exec(`CREATE TABLE boot_grants (
-    pubkey TEXT PRIMARY KEY, free_boots_used INTEGER NOT NULL DEFAULT 0, total_boots INTEGER NOT NULL DEFAULT 0)`);
+    pubkey TEXT PRIMARY KEY, free_boots_used INTEGER NOT NULL DEFAULT 0, total_boots INTEGER NOT NULL DEFAULT 0,
+    last_free_boot_at INTEGER)`);
   db.exec(`CREATE TABLE payouts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, boot_event_id INTEGER NOT NULL, recipient_pubkey TEXT NOT NULL,
     recipient_address TEXT NOT NULL, amount_sats INTEGER NOT NULL, payout_type TEXT NOT NULL, txid TEXT NOT NULL,
@@ -77,7 +78,12 @@ describe("executeBoot — free-boot idempotency (Step 8)", () => {
     vi.mocked(getBootPriceForUser).mockImplementation((database, addr) => {
       const used = freeBootsUsed(database as InstanceType<typeof Database>, addr);
       const isFree = used < FREE_LIMIT;
-      return { price: isFree ? 0 : 1000, isFree, freeRemaining: Math.max(0, FREE_LIMIT - used) };
+      return {
+        price: isFree ? 0 : 1000,
+        isFree,
+        freeRemaining: Math.max(0, FREE_LIMIT - used),
+        nextFreeAt: null,
+      };
     });
   });
 
@@ -166,7 +172,12 @@ describe("executeBoot — free-boot idempotency (Step 8)", () => {
     db.prepare(
       "INSERT INTO boot_grants (pubkey, free_boots_used, total_boots) VALUES (?, ?, 0)"
     ).run(booter, FREE_LIMIT);
-    vi.mocked(getBootPriceForUser).mockReturnValue({ price: 0, isFree: true, freeRemaining: 0 });
+    vi.mocked(getBootPriceForUser).mockReturnValue({
+      price: 0,
+      isFree: true,
+      freeRemaining: 0,
+      nextFreeAt: null,
+    });
 
     const result = await executeBoot(db, 1, booter, "anon_booter");
 
@@ -177,6 +188,71 @@ describe("executeBoot — free-boot idempotency (Step 8)", () => {
     expect(buildSplitTransaction).not.toHaveBeenCalled();
     // Grant unchanged (not over-incremented).
     expect(freeBootsUsed(db, booter)).toBe(FREE_LIMIT);
+  });
+
+  // One free boost a day. The price mock above still answers "free" (it only
+  // counts the allowance), which is the stale read a second tab or a double
+  // click would act on — so these exercise the guard inside the consume itself.
+  it("a second free boost the same day routes to paid without spending the server wallet", async () => {
+    vi.mocked(buildSplitTransaction).mockResolvedValue({ status: "success", txid: "b".repeat(64) });
+
+    const first = await executeBoot(db, 1, booter, "anon_booter");
+    expect(first.success).toBe(true);
+    expect(first.isFree).toBe(true);
+    expect(buildSplitTransaction).toHaveBeenCalledTimes(1);
+
+    const second = await executeBoot(db, 1, booter, "anon_booter");
+
+    expect(second.success).toBe(false);
+    expect(second.isFree).toBe(false);
+    expect(second.error).toBe("FREE_GRANT_EXHAUSTED");
+    // The server wallet paid once, and only one of the 15 was used.
+    expect(buildSplitTransaction).toHaveBeenCalledTimes(1);
+    expect(freeBootsUsed(db, booter)).toBe(1);
+  });
+
+  it("a free boost is available again once 24 hours have passed", async () => {
+    vi.mocked(buildSplitTransaction).mockResolvedValue({ status: "success", txid: "c".repeat(64) });
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000 - 1000;
+    db.prepare(
+      "INSERT INTO boot_grants (pubkey, free_boots_used, total_boots, last_free_boot_at) VALUES (?, 1, 1, ?)"
+    ).run(booter, dayAgo);
+
+    const result = await executeBoot(db, 1, booter, "anon_booter");
+
+    expect(result.success).toBe(true);
+    expect(result.isFree).toBe(true);
+    expect(freeBootsUsed(db, booter)).toBe(2);
+    const row = db
+      .prepare("SELECT last_free_boot_at FROM boot_grants WHERE pubkey = ?")
+      .get(booter) as { last_free_boot_at: number };
+    expect(row.last_free_boot_at).toBeGreaterThan(dayAgo);
+  });
+
+  it("another wallet's free boost is not held back by this wallet's", async () => {
+    vi.mocked(buildSplitTransaction).mockResolvedValue({ status: "success", txid: "d".repeat(64) });
+    await executeBoot(db, 1, booter, "anon_booter");
+
+    const other = PrivateKey.fromRandom().toPublicKey().toAddress();
+    const result = await executeBoot(db, 1, other, "anon_other");
+
+    expect(result.success).toBe(true);
+    expect(result.isFree).toBe(true);
+  });
+
+  it("a failed broadcast still uses up the day (no refund, as for the allowance)", async () => {
+    vi.mocked(buildSplitTransaction).mockResolvedValueOnce({
+      status: "broadcast_failed",
+      error: "arc down",
+    });
+    await executeBoot(db, 1, booter, "anon_booter");
+    vi.mocked(buildSplitTransaction).mockResolvedValue({ status: "success", txid: "e".repeat(64) });
+
+    const retry = await executeBoot(db, 1, booter, "anon_booter");
+
+    expect(retry.isFree).toBe(false);
+    expect(retry.error).toBe("FREE_GRANT_EXHAUSTED");
+    expect(buildSplitTransaction).toHaveBeenCalledTimes(1);
   });
 
   it("routes to paid (isFree:false) without broadcasting when server spending is disabled (kill-switch, Build C)", async () => {

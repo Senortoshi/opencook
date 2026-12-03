@@ -42,6 +42,7 @@ User's share = their weight / total weight of all contributors
 | Weights cache TTL | 30 seconds | How often the contributor-weight recompute runs | tunable |
 | Active window | 30 days | "Active contributor" = distinct pubkey with **≥3 posts** in the last 30 days (`minPostsForPricing: 3`; used by dynamic pricing) | tunable |
 | Free boots per user | 15 | Each new account gets 15 floor-priced boots before self-funding kicks in | tunable |
+| Free boots per day | 1 | A wallet can use at most one of its free boots in any 24 hours (`freeBootCooldownMs`); a boot inside that window is a paid one. Added 2026-12-02 by a contributor, owner not yet asked | tunable |
 
 All parameters are exposed for the fairness agent to adjust in later phases. They are the governance surface — the agent tunes knobs, it doesn't rewrite the formula.
 

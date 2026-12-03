@@ -52,6 +52,14 @@ export type FeedMode = "live" | "origin";
  */
 const SWITCH_MS = 130;
 
+/** "5h", "40m", "under a minute" — how long until the next free boost. */
+function waitLabel(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes <= 1) return "under a minute";
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.ceil(minutes / 60)}h`;
+}
+
 // A post that was added optimistically before the server confirms it.
 interface OptimisticPost {
   id: number; // temporary timestamp ID
@@ -115,6 +123,20 @@ function FeedContent({
       .catch(() => {});
   }, []);
   const [freeBootsRemaining, setFreeBootsRemaining] = useState(0);
+  // One free boost a day: when the next one opens (ms), or null when one is open
+  // now. `clock` moves once a minute so the wait shown in the menu counts down
+  // and "free" comes back on its own when the time is reached.
+  const [nextFreeBootAt, setNextFreeBootAt] = useState<number | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setClock(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const freeBootWaitMs = nextFreeBootAt != null ? Math.max(0, nextFreeBootAt - clock) : 0;
+  // What the boost buttons are told: free boosts usable right now. 0 while
+  // today's has been used, so a button never says "free" for a boost that
+  // would be paid.
+  const freeBootsNow = freeBootWaitMs > 0 ? 0 : freeBootsRemaining;
   const [showFundModal, setShowFundModal] = useState(false);
   const [showFairness, setShowFairness] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -249,10 +271,12 @@ function FeedContent({
   // null on every other commit — so the anchor effect skips poll appends.
   const prependPrevHeightRef = useRef<number | null>(null);
 
-  // Fetch the real boot status for this identity from the server once on load.
-  useEffect(() => {
-    if (!identity?.address) return;
-    fetch(`/api/boot-status?pubkey=${encodeURIComponent(identity.address)}`)
+  // The real boot status for this identity, from the server: on load, and again
+  // after each free boost (the server then says when the next one opens).
+  const identityAddress = identity?.address;
+  const refreshBootStatus = useCallback(() => {
+    if (!identityAddress) return;
+    fetch(`/api/boot-status?pubkey=${encodeURIComponent(identityAddress)}`)
       .then((res) => res.json())
       .then((data) => {
         if (typeof data.freeBootsRemaining === "number") {
@@ -261,11 +285,15 @@ function FeedContent({
         if (typeof data.bootPrice === "number" && data.bootPrice > 0) {
           setBootPrice(data.bootPrice);
         }
+        setNextFreeBootAt(typeof data.nextFreeBootAt === "number" ? data.nextFreeBootAt : null);
       })
       .catch(() => {
         // Fall back to default values — free boots will just be 0 (conservative)
       });
-  }, [identity?.address]);
+  }, [identityAddress]);
+  useEffect(() => {
+    refreshBootStatus();
+  }, [refreshBootStatus]);
 
   // Prune confirmed posts on every render — no extra effect needed.
   const pendingOptimistic = useMemo(
@@ -312,10 +340,14 @@ function FeedContent({
     [refresh]
   );
 
-  // Decrement local free boots count after a free boot is used.
+  // After a free boost: one fewer, and today's is used. Shown at once from this
+  // side; the server's own answer (the exact time) follows.
   const handleFreeBootUsed = useCallback(() => {
     setFreeBootsRemaining((prev) => Math.max(0, prev - 1));
-  }, []);
+    setClock(Date.now());
+    setNextFreeBootAt(Date.now() + 24 * 60 * 60 * 1000);
+    refreshBootStatus();
+  }, [refreshBootStatus]);
 
   // LIVE list = prepended older history (ASC) + the newest window (ASC).
   const newestAsc = useMemo(() => [...serverPosts].reverse(), [serverPosts]);
@@ -730,9 +762,11 @@ function FeedContent({
         searchFocusTick={searchFocusTick}
         accountName={accountName}
         accountNote={
-          freeBootsRemaining > 0
-            ? `${freeBootsRemaining} free ${freeBootsRemaining === 1 ? "boost" : "boosts"}`
-            : "Your account"
+          freeBootsNow > 0
+            ? `${freeBootsNow} free ${freeBootsNow === 1 ? "boost" : "boosts"} · one a day`
+            : freeBootsRemaining > 0
+              ? `Next free boost in ${waitLabel(freeBootWaitMs)}`
+              : "Your account"
         }
         onOpenAccount={openAccount}
       />
@@ -791,7 +825,7 @@ function FeedContent({
               }}
               onFreeBootUsed={handleFreeBootUsed}
               bootPrice={bootPrice}
-              freeBootsRemaining={freeBootsRemaining}
+              freeBootsRemaining={freeBootsNow}
               cook={activeCook}
               onFork={
                 cooksOpen ? () => activeCook && setForkTarget({ parent: activeCook }) : undefined

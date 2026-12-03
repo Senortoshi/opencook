@@ -161,6 +161,11 @@ try {
     )
   `);
 
+  // boot_grants.last_free_boot_at — when this wallet last used a free boost (ms,
+  // server clock). NULL for rows that pre-date the one-a-day rule, which reads
+  // as "no free boost used recently". See services/fairness/free-boot-grant.ts.
+  addColumnIfMissing("boot_grants", "last_free_boot_at", "last_free_boot_at INTEGER");
+
   // Payout records — audit trail only, no balances held
   db.exec(`
     CREATE TABLE IF NOT EXISTS payouts (

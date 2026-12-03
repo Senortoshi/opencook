@@ -393,4 +393,40 @@ describe("bootPost — integration routing", () => {
     expect(result.isFree).toBe(true);
     expect(result.txid).toBe("freetxid_abc123");
   });
+
+  // One free boost a day (services/fairness/free-boot-grant.ts).
+  it("a wallet that used a free boost today → requiresPayment, server boost never started", async () => {
+    const { postId } = await insertPost();
+    const booter = "1BoosterAddressDaily1";
+    db.prepare(
+      "INSERT INTO boot_grants (pubkey, free_boots_used, total_boots, last_free_boot_at) VALUES (?, 1, 1, ?)"
+    ).run(booter, Date.now() - 60 * 60 * 1000);
+
+    const result = await bootPost(postId, booter, "anon_bo05");
+
+    expect(result.requiresPayment).toBe(true);
+    expect(result.isFree).toBe(false);
+    expect(result.bootPrice).toBeGreaterThan(0);
+    expect(makeMockExecuteBoot()).not.toHaveBeenCalled();
+  });
+
+  it("the same wallet a day later → free again", async () => {
+    const { postId } = await insertPost();
+    const booter = "1BoosterAddressDaily2";
+    db.prepare(
+      "INSERT INTO boot_grants (pubkey, free_boots_used, total_boots, last_free_boot_at) VALUES (?, 1, 1, ?)"
+    ).run(booter, Date.now() - 25 * 60 * 60 * 1000);
+    makeMockExecuteBoot().mockResolvedValue({
+      success: true,
+      isFree: true,
+      txid: "freetxid_nextday",
+      price: 1000,
+      recipients: 3,
+    });
+
+    const result = await bootPost(postId, booter, "anon_bo06");
+
+    expect(result.success).toBe(true);
+    expect(result.isFree).toBe(true);
+  });
 });

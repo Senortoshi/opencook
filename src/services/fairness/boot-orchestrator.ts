@@ -14,6 +14,7 @@ import {
 import { buildSplitTransaction } from "./boot-payment";
 import { FAIRNESS_CONFIG } from "./config";
 import { boostCreatorPubkey } from "./creator";
+import { type FreeBootGrantRow, freeBootStanding } from "./free-boot-grant";
 import { getBootPrice, getBootPriceForUser } from "./pricing";
 import { calculateSplit } from "./split";
 import { calculateWeights } from "./weights";
@@ -176,20 +177,24 @@ export async function executeBoot(
       };
     }
 
+    // The same rule bootPost read (free-boot-grant.ts), re-checked here inside
+    // the transaction: some of the one-time allowance left AND no free boost
+    // used in the last 24 hours. Consuming stamps the time, so a second free
+    // boost the same day cannot pass — not from a double-click, not from two tabs.
     const consumed = db.transaction(() => {
+      const now = Date.now();
       const row = db
-        .prepare("SELECT free_boots_used FROM boot_grants WHERE pubkey = ?")
-        .get(booterAddress) as { free_boots_used: number } | undefined;
-      const used = row?.free_boots_used ?? 0;
-      if (used >= FAIRNESS_CONFIG.freeBootsPerUser) return false;
+        .prepare("SELECT free_boots_used, last_free_boot_at FROM boot_grants WHERE pubkey = ?")
+        .get(booterAddress) as FreeBootGrantRow | undefined;
+      if (!freeBootStanding(row, now).free) return false;
       if (row) {
         db.prepare(
-          "UPDATE boot_grants SET free_boots_used = free_boots_used + 1 WHERE pubkey = ?"
-        ).run(booterAddress);
+          "UPDATE boot_grants SET free_boots_used = free_boots_used + 1, last_free_boot_at = ? WHERE pubkey = ?"
+        ).run(now, booterAddress);
       } else {
         db.prepare(
-          "INSERT INTO boot_grants (pubkey, free_boots_used, total_boots) VALUES (?, 1, 0)"
-        ).run(booterAddress);
+          "INSERT INTO boot_grants (pubkey, free_boots_used, total_boots, last_free_boot_at) VALUES (?, 1, 0, ?)"
+        ).run(booterAddress, now);
       }
       return true;
     })();

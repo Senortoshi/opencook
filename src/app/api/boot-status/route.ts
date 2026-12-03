@@ -23,14 +23,23 @@ export async function GET(req: NextRequest) {
 
   if (!pubkey || pubkey.trim().length === 0) {
     const price = getBootPrice(db);
-    return NextResponse.json({ freeBootsRemaining: 0, bootPrice: price, isFree: false });
+    return NextResponse.json({
+      freeBootsRemaining: 0,
+      bootPrice: price,
+      isFree: false,
+      nextFreeBootAt: null,
+    });
   }
 
-  const { price, isFree, freeRemaining } = getBootPriceForUser(db, pubkey);
+  const { price, isFree, freeRemaining, nextFreeAt } = getBootPriceForUser(db, pubkey);
 
+  // `freeBootsRemaining` = what is left of the one-time allowance. `isFree` =
+  // the next boost is free right now; false while today's has been used, and
+  // `nextFreeBootAt` (ms) then says when the next one opens.
   return NextResponse.json({
     freeBootsRemaining: freeRemaining,
     bootPrice: price > 0 ? price : getBootPrice(db),
     isFree,
+    nextFreeBootAt: nextFreeAt,
   });
 }

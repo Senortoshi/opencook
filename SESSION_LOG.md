@@ -2,6 +2,16 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 (sixth entry) — Motion pass deployed; one free boost a day per wallet
+
+- **Category:** deployment, then a fairness / money-path rule.
+- **Deployed** the motion pass to Railway at the contributor's request (they could not judge it without a phone): home 200, `/api/health` ok, `COOK_PAYMENTS_DISABLED=true` confirmed before the deploy. The health check's balance read about double again right after the restart (the known issue from the third entry).
+- **Rule chosen by the contributor:** the 15 one-time free boosts stay; a wallet can use at most one in any 24 hours; paid boosts unlimited. See DECISIONS "One free boost a day per wallet". The owner has not been asked.
+- **Files:** `src/services/fairness/free-boot-grant.ts` (+test, new: `freeBootStanding`), `config.ts` (`freeBootCooldownMs`), `pricing.ts` (`getBootPriceForUser` uses it, returns `nextFreeAt`), `boot-orchestrator.ts` (atomic consume re-checks it and stamps the time) (+tests), `src/lib/db.ts` (`boot_grants.last_free_boot_at`), `api/boot-status/route.ts` (`nextFreeBootAt`), `actions.integration.test.ts` (two cases), `src/app/Feed.tsx` (menu line and what the boost buttons are told), `FAIRNESS.md`.
+- **Tests:** 306 unit + 69 integration pass; `tsc` clean; Biome clean on the changed files.
+- **Not done:** no second-reviewer audit of the rule; not tried with a real boost in a browser before deploy.
+- **Next:** the contributor's verdict on the feel, from a phone.
+
 ## 2026-12-02 (fifth entry) — Motion pass on the feed, menu and composer
 
 - **Category:** UI (display only). On `feature/spawn-projects`. No back-end file changed.

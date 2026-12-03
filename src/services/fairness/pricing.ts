@@ -3,6 +3,7 @@
  */
 
 import { FAIRNESS_CONFIG } from "./config";
+import { type FreeBootGrantRow, freeBootStanding } from "./free-boot-grant";
 
 const {
   bootPriceFloor,
@@ -64,16 +65,21 @@ export function getBootPrice(db: import("better-sqlite3").Database): number {
 export function getBootPriceForUser(
   db: import("better-sqlite3").Database,
   pubkey: string
-): { price: number; isFree: boolean; freeRemaining: number } {
+): { price: number; isFree: boolean; freeRemaining: number; nextFreeAt: number | null } {
   const price = getBootPrice(db);
 
   const grant = db
-    .prepare("SELECT free_boots_used FROM boot_grants WHERE pubkey = ?")
-    .get(pubkey) as { free_boots_used: number } | undefined;
+    .prepare("SELECT free_boots_used, last_free_boot_at FROM boot_grants WHERE pubkey = ?")
+    .get(pubkey) as FreeBootGrantRow | undefined;
 
-  const used = grant?.free_boots_used ?? 0;
-  const isFree = used < FAIRNESS_CONFIG.freeBootsPerUser;
-  const freeRemaining = Math.max(0, FAIRNESS_CONFIG.freeBootsPerUser - used);
+  // `freeRemaining` is what is left of the one-time allowance; `isFree` also
+  // needs today's free boost to be unused, so it can be false while some remain.
+  const standing = freeBootStanding(grant);
 
-  return { price: isFree ? 0 : price, isFree, freeRemaining };
+  return {
+    price: standing.free ? 0 : price,
+    isFree: standing.free,
+    freeRemaining: standing.remaining,
+    nextFreeAt: standing.nextFreeAt,
+  };
 }

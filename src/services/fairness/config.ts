@@ -46,6 +46,10 @@ export const FAIRNESS_CONFIG = {
   // the money path.
   launchTs: process.env.LAUNCH_TS ?? "2999-01-01 00:00:00",
   freeBootsPerUser: 15,
+  // A wallet may use at most ONE of its free boosts in any 24 hours; a boost
+  // inside that window is a paid one. The one-time allowance above is unchanged
+  // (see services/fairness/free-boot-grant.ts + DECISIONS "One free boost a day").
+  freeBootCooldownMs: 24 * 60 * 60 * 1000,
   // Fee to start or fork a cook. Paid as an ordinary boost, split like one.
   cookFeeSats: cookFeeFromEnv(process.env.COOK_FEE_SATS),
   // Server-wallet ops threshold (Phase 2 Build B): emit a low-balance alert when
