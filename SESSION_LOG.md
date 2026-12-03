@@ -2,6 +2,15 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 (seventh entry) — Panels moved onto the mock's sheets
+
+- **Category:** UI (display only).
+- **Why:** the contributor said the build was "missing the design of the mock". Compared both in screenshots; the panels were the gap. See DECISIONS "Panels are the mock's sheets".
+- **Files:** `src/app/globals.css` (`.oc-panel`, `.oc-panel-top`, `sheetUp`, system font first), outer shell only of `FundAddress.tsx`, `FairnessModal.tsx`, `InAppPromptModal.tsx`, `PermanenceGate.tsx` (rise from the bottom) and `SignInModal.tsx`, `ForkModal.tsx`, `ProtectModal.tsx`, `ChangePassphraseModal.tsx`, `RestoreModal.tsx`, the You panel in `IdentityBar.tsx` (same surface, still pinned to the top); `IdentityBar.tsx` account popover and `PostForm.tsx` plus menu are now bottom sheets drawn at page level; `AgentChat.tsx` on the same surface.
+- **Ruled out:** moving panels that hold a text field to the bottom edge (keyboard).
+- **Not done:** the inside of the account sheet, a cook info sheet with cover and counts, typing line, header unread count. Not tried on a real phone.
+- **Next:** the contributor's verdict from a phone; then the inside of the account sheet and the cook info sheet.
+
 ## 2026-12-02 (sixth entry) — Motion pass deployed; one free boost a day per wallet
 
 - **Category:** deployment, then a fairness / money-path rule.

@@ -38,22 +38,18 @@ export function InAppPromptModal(): React.JSX.Element | null {
       {/* Backdrop click closes */}
       <button
         type="button"
-        className="fixed inset-0 z-[80] w-full bg-black/75 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out] cursor-default"
+        className="fixed inset-0 z-[80] w-full bg-black/60 animate-[fadeIn_0.2s_ease-out] cursor-default"
         aria-label="Close"
         onClick={closeInAppPrompt}
       />
 
-      <div className="fixed inset-0 z-[80] flex items-start justify-center px-6 pt-[6svh] pointer-events-none">
-        <div
-          className="w-full max-w-sm rounded-2xl border border-amber-400/20 shadow-[0_8px_32px_rgba(0,0,0,0.6)] overflow-hidden pointer-events-auto animate-[slideUp_0.3s_ease-out_backwards] max-h-[80svh] overflow-y-auto"
-          style={{ backgroundColor: "#0f0f0f" }}
-        >
-          {/* Gold top stripe */}
-          <div className="h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
-
+      <div className="fixed inset-0 z-[80] flex items-end justify-center pointer-events-none min-[700px]:items-center">
+        <div className="oc-panel overflow-hidden max-h-[90svh] overflow-y-auto">
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-amber-400/10">
-            <p className="text-sm font-semibold text-zinc-100">Open in your browser</p>
+          <div className="flex items-center justify-between px-5 pt-4 pb-2">
+            <p className="text-[19px] font-semibold tracking-tight text-zinc-100">
+              Open in your browser
+            </p>
             <button
               type="button"
               onClick={closeInAppPrompt}

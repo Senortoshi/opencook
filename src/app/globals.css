@@ -8,7 +8,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  /* The mock's type: the phone's own interface font, Geist only as a fallback. */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", Roboto, var(--font-geist-sans), sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
@@ -227,5 +229,72 @@ label {
   }
   100% {
     border-color: rgb(251 191 36 / 0.6);
+  }
+}
+
+/* ── Panels (the mock's sheets) ───────────────────────────────────────────────
+   Every panel is the same flat surface: no border, no coloured stripe.
+   .oc-panel       rises from the bottom edge on a phone with a small grab
+                   handle; centred with round corners from 700px up.
+   .oc-panel-top   the same surface pinned near the top. Used by every panel
+                   that holds a text field, so the phone keyboard slides up
+                   beneath it (DECISIONS "modals pinned to the top").
+   translate3d + `backwards` for the same reason as slideUp above. */
+/* In the components layer so a utility on the element (fixed, padding) wins. */
+@layer components {
+  .oc-panel {
+    position: relative;
+    width: min(520px, 100%);
+    background: #171717;
+    color: #ececec;
+    border-radius: 24px 24px 0 0;
+    padding-top: 18px;
+    padding-bottom: env(safe-area-inset-bottom);
+    scrollbar-width: none;
+    pointer-events: auto;
+    animation: sheetUp 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+  }
+  .oc-panel::-webkit-scrollbar {
+    display: none;
+  }
+  .oc-panel::before {
+    content: "";
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: #2f2f2f;
+  }
+  .oc-panel-top {
+    border-radius: 24px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    animation: none;
+  }
+  .oc-panel-top::before {
+    display: none;
+  }
+  @keyframes sheetUp {
+    0% {
+      transform: translate3d(0, 100%, 0);
+    }
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @media (min-width: 700px) {
+    .oc-panel {
+      border-radius: 24px;
+      padding-top: 4px;
+      padding-bottom: 4px;
+      animation-name: slideUp;
+      animation-duration: 0.3s;
+    }
+    .oc-panel::before {
+      display: none;
+    }
   }
 }

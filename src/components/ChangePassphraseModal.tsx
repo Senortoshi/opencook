@@ -244,20 +244,18 @@ export function ChangePassphraseModal({
     <>
       {/* Non-dismissing backdrop — high-stakes flow; outside taps must NOT discard
           the entry. Exit via the X or Cancel. (QA 2026-06-23) */}
-      <div className="fixed inset-0 z-[70] w-full bg-black/75 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]" />
+      <div className="fixed inset-0 z-[70] w-full bg-black/60 animate-[fadeIn_0.2s_ease-out]" />
 
       {/* Modal — pinned to top of viewport (iOS-native pattern). Does
           NOT track the keyboard; sits above where it slides up. */}
-      <div className="fixed inset-0 z-[70] flex items-start justify-center px-6 pt-[6svh] pointer-events-none">
-        <div
-          className="w-full max-w-md rounded-2xl border border-amber-400/20 shadow-2xl overflow-hidden pointer-events-auto animate-[slideUp_0.3s_ease-out_backwards] max-h-[80svh] flex flex-col overflow-y-auto"
-          style={{ backgroundColor: "#0f0f0f" }}
-        >
-          <div className="h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
+      <div className="fixed inset-0 z-[70] flex items-start justify-center px-2 pt-[6svh] pointer-events-none">
+        <div className="oc-panel oc-panel-top overflow-hidden animate-[slideUp_0.3s_ease-out_backwards] max-h-[80svh] flex flex-col overflow-y-auto">
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-amber-400/10">
+          <div className="flex items-center justify-between px-5 pt-4 pb-2">
             <div>
-              <p className="text-sm font-semibold text-zinc-100">Change passphrase</p>
+              <p className="text-[19px] font-semibold tracking-tight text-zinc-100">
+                Change passphrase
+              </p>
               <p className="text-[11px] text-zinc-500 mt-0.5">
                 {step === "verify"
                   ? "Verify your current passphrase first"

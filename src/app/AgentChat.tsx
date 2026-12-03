@@ -229,7 +229,7 @@ export function AgentChat({
       {/* Backdrop */}
       <button
         type="button"
-        className="fixed inset-0 z-50 w-full bg-black/80 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out] cursor-default"
+        className="fixed inset-0 z-50 w-full bg-black/60 animate-[fadeIn_0.2s_ease-out] cursor-default"
         aria-label="Close dialog"
         onClick={() => setOpen(false)}
       />
@@ -239,9 +239,9 @@ export function AgentChat({
           iOS keyboard opens, keeping the input row visible above the keyboard.
           Without this, h-[60vh] on messages stayed fixed, squeezing the input
           off-screen when the layout viewport shrank. */}
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center px-2 pb-2 sm:p-4 pointer-events-none">
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 pointer-events-none">
         <div
-          className="w-full sm:max-w-lg rounded-2xl border border-zinc-800 bg-zinc-950 overflow-hidden pointer-events-auto animate-[slideUp_0.3s_ease-out_backwards] shadow-2xl flex flex-col max-h-[calc(100svh-env(safe-area-inset-top)-0.5rem)] sm:max-h-[calc(100dvh-2rem)]"
+          className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#171717] overflow-hidden pointer-events-auto animate-[sheetUp_0.32s_cubic-bezier(0.2,0.9,0.25,1)_backwards] sm:animate-[slideUp_0.3s_ease-out_backwards] flex flex-col max-h-[calc(100svh-env(safe-area-inset-top)-0.5rem)] sm:max-h-[calc(100dvh-2rem)]"
           role="dialog"
           aria-modal="true"
           aria-label="OpenCook Agent"
@@ -255,7 +255,7 @@ export function AgentChat({
               that was triple-dipping with the wrapper pt and the
               card's max-h reduction, making the modal extend too high
               on Safari after body overflow:hidden was restored. */}
-          <div className="shrink-0 flex items-center justify-between px-4 pt-3 pb-3 border-b border-zinc-800">
+          <div className="shrink-0 flex items-center justify-between px-5 pt-4 pb-3">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
               <span className="text-sm font-medium text-zinc-300">OpenCook Agent</span>

@@ -19,16 +19,14 @@ export function PermanenceGate({ onConfirm, onCancel }: PermanenceGateProps) {
         type="button"
         aria-label="Cancel"
         onClick={onCancel}
-        className="fixed inset-0 z-[70] w-full cursor-default bg-black/75 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
+        className="fixed inset-0 z-[70] w-full cursor-default bg-black/60 animate-[fadeIn_0.2s_ease-out]"
       />
-      <div className="fixed inset-0 z-[70] flex items-start justify-center px-6 pt-[12svh] pointer-events-none">
-        <div
-          className="w-full max-w-sm overflow-hidden rounded-2xl border border-amber-400/20 shadow-2xl pointer-events-auto animate-[slideUp_0.3s_ease-out_backwards]"
-          style={{ backgroundColor: "#0f0f0f" }}
-        >
-          <div className="h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
+      <div className="fixed inset-0 z-[70] flex items-end justify-center pointer-events-none min-[700px]:items-center">
+        <div className="overflow-hidden oc-panel">
           <div className="px-5 py-5">
-            <h2 className="text-sm font-semibold text-zinc-100">Before you post</h2>
+            <h2 className="text-[19px] font-semibold tracking-tight text-zinc-100">
+              Before you post
+            </h2>
             <ul className="mt-3 space-y-2 text-[13px] leading-snug text-zinc-100">
               <li className="flex gap-2">
                 <span className="text-amber-400">•</span>

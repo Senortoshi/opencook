@@ -591,6 +591,19 @@ Direction from the contributor, for the owner to accept or change. The simplifie
 - **Qualifying (proposed, not decided — the "share stops if the work stops" part is withdrawn, see research above):** a low bar to start (fee plus a repo linked to the spawner's address), the evidence shown on the cook for boosters to judge, and the builder share paid only while the repo shows recent work; when it goes quiet the share goes to the contributor pool until the builder returns. No money is held or clawed back, because only future boosts are redirected.
 - **OPEN:** the qualifying rule above; how the creator share is divided between a fork's builder and the builders before it, and how many generations back it reaches; what happens to boosts of an idea post before anyone spawns it.
 
+## Panels are the mock's sheets (2026-12-02)
+
+The contributor, after the motion pass: "missing the design of the mock". Side-by-side screenshots of the mock and the build at phone size showed the feed, header, composer and menu already matched; the panels did not. The build had bordered boxes with a gold stripe pinned near the top, and two small floating boxes (account, plus menu). The mock has one flat sheet for everything.
+
+- **One surface, two shapes** (`globals.css`, `.oc-panel`): flat `#171717`, no border, no stripe, 24px corners. On a phone it rises from the bottom edge with a grab handle; from 700px it is centred. `.oc-panel-top` is the same surface pinned near the top.
+- **Panels with a text field stay pinned to the top** (sign in, add / change passphrase, restore, fork / start a cook, the You panel which can ask for the passphrase). The settled reason stands: the phone keyboard slides up beneath a top-pinned panel instead of pushing it around. The mock was never run against a real phone keyboard, so its bottom position was not copied for these.
+- **Rise from the bottom:** account, deposit, contributors, "open in your browser", "before you post", the plus menu, Ask AI.
+- **Account and plus menu are drawn at page level** (`createPortal`): inside the header and the composer they were clipped to their parent. The account sheet's outside-tap handler now also treats the sheet as "inside" (`sheetRef`).
+- **Type:** `--font-sans` is the phone's own interface font first (as in the mock), Geist as fallback.
+- **Display only.** No handler, gate, signature, payment or copy about money changed; what each panel contains is the same. `requireIdentity()`, the deposit value-gate and the non-dismissing backdrops on the passphrase flows are untouched.
+- **Not yet the mock:** the inside of the account sheet (the mock has a larger name, one rounded warning card, a plain list of rows), the cook info sheet with cover picture and three counts (the build shows the cook's details inline at the top of its feed), the "someone is typing" line and the unread count beside the menu button in the header (the first has no backend).
+- **Checked:** headless Chrome at 390x844, every sheet opened and screenshotted beside the mock; account sheet stays open on a tap inside and closes from its X; 306 unit tests, `tsc`, Biome. Not checked: a real phone, the keyboard over the top-pinned panels, the sign-in / protect / restore flows end to end.
+
 ## One free boost a day per wallet (2026-12-02) — CHOSEN BY THE CONTRIBUTOR, OWNER NOT YET ASKED
 
 The contributor said "only one boot per day per wallet". Asked which rule was meant, they chose: **keep the one-time 15 free boosts, but a wallet can use at most one of them in any 24 hours. Paid boosts stay unlimited.**
