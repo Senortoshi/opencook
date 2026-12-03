@@ -275,23 +275,24 @@ export async function POST(req: NextRequest) {
   // (P2PKH back to booterAddress) is excluded. recipient_pubkey is just an audit
   // label — earnings joins on recipient_address (DECISIONS.md "Money surfaces key
   // on the BSV address"), so "" is fine for chain-derived pool recipients.
-  const chainPayouts = txVouts
-    .filter((v) => v.address && v.address !== booterAddress && v.sats > 0)
-    .map((v) => {
-      const address = v.address as string;
-      if (address === platformAddress) {
-        return { address, sats: v.sats, payoutType: "platform", recipientPubkey: "platform" };
-      }
-      if (address === creatorAddress) {
-        return {
-          address,
-          sats: v.sats,
-          payoutType: "boost_bonus",
-          recipientPubkey: creatorPubkey,
-        };
-      }
-      return { address, sats: v.sats, payoutType: "pool_share", recipientPubkey: "" };
-    });
+  // One row per ADDRESS: the payout table holds one row per transaction and
+  // address, so a transaction with two outputs to the same address is summed
+  // rather than refused (a refused insert would leave a payment that already
+  // went out unrecordable for good).
+  const paidTo = new Map<string, number>();
+  for (const v of txVouts) {
+    if (!v.address || v.address === booterAddress || v.sats <= 0) continue;
+    paidTo.set(v.address, (paidTo.get(v.address) ?? 0) + v.sats);
+  }
+  const chainPayouts = Array.from(paidTo, ([address, sats]) => {
+    if (address === platformAddress) {
+      return { address, sats, payoutType: "platform", recipientPubkey: "platform" };
+    }
+    if (address === creatorAddress) {
+      return { address, sats, payoutType: "boost_bonus", recipientPubkey: creatorPubkey };
+    }
+    return { address, sats, payoutType: "pool_share", recipientPubkey: "" };
+  });
 
   // All SQLite writes wrapped in a single transaction
   db.transaction(() => {

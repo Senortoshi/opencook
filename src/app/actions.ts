@@ -82,13 +82,22 @@ export async function createPost(formData: FormData): Promise<CreatePostResult> 
     typeof author === "string" && /^anon_[a-z0-9]{4}$/.test(author) ? author : generateAnonName();
 
   const signature = formData.get("signature");
-  const pubkey = formData.get("pubkey");
+  // One spelling per key (compressed, lower-case hex). Stored as sent, the
+  // same key written two ways counted as two contributors paid at one
+  // address, and every paid boost then failed to record.
+  const pubkey = normalizePubkey(formData.get("pubkey"));
+  if (pubkey === null) return { ok: false, reason: "missing_pubkey" };
 
-  if (typeof pubkey !== "string" || pubkey.trim().length === 0)
-    return { ok: false, reason: "missing_pubkey" };
-
-  const rl = rateLimit(`createPost:${pubkey}`, { limit: 10, windowMs: 60_000 });
-  if (!rl.success) return { ok: false, reason: "rate_limited" };
+  const hdrs = await headers();
+  const ip =
+    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    hdrs.get("x-real-ip")?.trim() ||
+    "unknown";
+  // Per-IP before the signature check (bounds the checking work). The per-key
+  // limit comes AFTER it: a key is public, so counted before, anyone could use
+  // up someone else's limit and stop them posting.
+  const burst = rateLimit(`createPostIp:${ip}`, { limit: 30, windowMs: 60_000 });
+  if (!burst.success) return { ok: false, reason: "rate_limited" };
 
   if (typeof signature !== "string") return { ok: false, reason: "invalid_signature" };
   try {
@@ -102,6 +111,8 @@ export async function createPost(formData: FormData): Promise<CreatePostResult> 
   } catch {
     return { ok: false, reason: "invalid_signature" };
   }
+  const rl = rateLimit(`createPost:${pubkey}`, { limit: 10, windowMs: 60_000 });
+  if (!rl.success) return { ok: false, reason: "rate_limited" };
 
   // Pre-publish content screen (Phase 3, thin-core, illegal-floor only). This is the
   // ONLY point that can stop content reaching the immutable chain — the OP_RETURN is
@@ -113,11 +124,6 @@ export async function createPost(formData: FormData): Promise<CreatePostResult> 
   // never inserted (the all-posts-on-chain invariant: never store a post we won't
   // fund on-chain). Run after the content screen so a rejected-content attempt
   // doesn't burn a legit user's daily cap.
-  const hdrs = await headers();
-  const ip =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    hdrs.get("x-real-ip")?.trim() ||
-    "unknown";
   const envPostIpLimit = Number(process.env.ONCHAIN_POST_IP_LIMIT);
   const postIpDailyLimit =
     Number.isFinite(envPostIpLimit) && envPostIpLimit > 0 ? envPostIpLimit : 200;
@@ -348,8 +354,17 @@ export async function activateFork(
   const quote = proof.quote;
   const pubkey = normalizePubkey(payerPubkey);
   if (!pubkey) return { ok: false, reason: "bad_input" };
-  const rl = rateLimit(`activateFork:${pubkey}`, { limit: 20, windowMs: 60_000 });
-  if (!rl.success) return { ok: false, reason: "rate_limited" };
+  // Per-IP first (each call can cost a lookup at the broadcast service). The
+  // per-key limit comes after the signature: counted before it, anyone could
+  // spend a payer's limit with junk calls and stall a cook that was paid for.
+  const hdrs = await headers();
+  const ip =
+    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    hdrs.get("x-real-ip")?.trim() ||
+    "unknown";
+  if (!rateLimit(`activateForkIp:${ip}`, { limit: 40, windowMs: 60_000 }).success) {
+    return { ok: false, reason: "rate_limited" };
+  }
 
   const cleanTxid = txid.toLowerCase();
   let payerAddress: string;
@@ -364,6 +379,8 @@ export async function activateFork(
   } catch {
     return { ok: false, reason: "invalid_signature" };
   }
+  const rl = rateLimit(`activateFork:${pubkey}`, { limit: 20, windowMs: 60_000 });
+  if (!rl.success) return { ok: false, reason: "rate_limited" };
   // The quote must be one this server signed, and the transaction must be the
   // recorded payment itself (it hashes to `txid`).
   const secret = cookQuoteSecret();

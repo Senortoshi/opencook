@@ -67,7 +67,11 @@ export function calculateSplit(
   const creatorTotal = bonusSats + remainder;
 
   // Check if creator is already in the pool — if so, combine their amounts
-  const creatorPoolEntry = pool.find((p) => p.pubkey === boostedPostPubkey);
+  // (by address too: one key can be spelled more than one way, and two outputs
+  // to one address cannot be recorded).
+  const creatorPoolEntry = pool.find(
+    (p) => p.pubkey === boostedPostPubkey || p.address === boostedPostAddress
+  );
   if (creatorPoolEntry) {
     creatorPoolEntry.sats += bonusSats + remainder;
     creatorPoolEntry.type = "boost_bonus"; // Mark as bonus recipient

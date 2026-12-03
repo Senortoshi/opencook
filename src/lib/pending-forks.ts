@@ -35,6 +35,14 @@ export interface PendingFork {
     quote?: PendingForkQuote;
     token?: string;
   };
+  /**
+   * Nothing left to do for now (the cook went live, or the name went to
+   * someone else), but a payment was made, so the record is KEPT: it holds the
+   * only copy of the signed quote, without which that payment could never be
+   * used again (a cook taken back, or the name coming free later). Settled
+   * forks are not shown as waiting.
+   */
+  settled?: boolean;
 }
 
 /** Same shape as `CookQuote` (lib/cook-quote.ts, server-only). */
@@ -100,7 +108,37 @@ export function setPendingForkPayment(
   return save(store, forks);
 }
 
-/** Forget a fork once it is live (or was given up on). */
+/** The forks to show as still waiting for something. */
+export function waitingForks(forks: PendingFork[]): PendingFork[] {
+  return forks.filter((f) => !f.settled);
+}
+
+/**
+ * Nothing more to do for this fork right now. One that was PAID for is kept,
+ * marked settled (see `PendingFork.settled`); one that never paid is forgotten.
+ */
+export function settlePendingFork(store: Store, id: string): boolean {
+  const forks = loadPendingForks(store);
+  const fork = forks.find((f) => f.id === id);
+  if (!fork) return true;
+  if (!fork.payment) return removePendingFork(store, id);
+  return save(
+    store,
+    forks.map((f) => (f.id === id ? { ...f, settled: true } : f))
+  );
+}
+
+/** A settled fork needs attention again (its payment is being re-used). */
+export function reopenPendingFork(store: Store, id: string): boolean {
+  const forks = loadPendingForks(store);
+  if (!forks.some((f) => f.id === id && f.settled)) return true;
+  return save(
+    store,
+    forks.map((f) => (f.id === id ? { ...f, settled: false } : f))
+  );
+}
+
+/** Forget a fork that was never paid for. */
 export function removePendingFork(store: Store, id: string): boolean {
   return save(
     store,

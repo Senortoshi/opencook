@@ -4,7 +4,10 @@ import {
   loadPendingForks,
   PENDING_FORKS_KEY,
   removePendingFork,
+  reopenPendingFork,
   setPendingForkPayment,
+  settlePendingFork,
+  waitingForks,
 } from "./pending-forks";
 
 function memoryStore(initial: Record<string, string> = {}) {
@@ -61,5 +64,25 @@ describe("pending-forks", () => {
     expect(setPendingForkPayment(store, "nope", payment)).toBe(false);
     const blackHole = { getItem: () => null, setItem: () => {} };
     expect(addPendingFork(blackHole, fork)).toBe(false);
+  });
+
+  it("keeps a paid fork when it is settled, hides it from the waiting list, and can reopen it", () => {
+    const store = memoryStore();
+    addPendingFork(store, fork);
+    setPendingForkPayment(store, fork.id, payment);
+    expect(settlePendingFork(store, fork.id)).toBe(true);
+    const kept = loadPendingForks(store);
+    expect(kept).toHaveLength(1);
+    expect(kept[0].payment?.txid).toBe(payment.txid);
+    expect(waitingForks(kept)).toEqual([]);
+    expect(reopenPendingFork(store, fork.id)).toBe(true);
+    expect(waitingForks(loadPendingForks(store))).toHaveLength(1);
+  });
+
+  it("forgets an unpaid fork when it is settled", () => {
+    const store = memoryStore();
+    addPendingFork(store, fork);
+    settlePendingFork(store, fork.id);
+    expect(loadPendingForks(store)).toEqual([]);
   });
 });

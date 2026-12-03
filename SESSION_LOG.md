@@ -2,6 +2,16 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 (eighth entry) — Cook payments audited, four fixes, switched on at Railway
+
+- **Category:** security, money path, deployment.
+- **Asked:** "cook payments on". Chosen by the contributor after being shown the rule against it: audit first, then on. The owner has not signed off. See DECISIONS "Cook payments switched ON at the Railway deployment".
+- **Audit:** SECURITY_AUDIT.md, CP-10 to CP-13 fixed, the rest listed as open.
+- **Files:** `src/app/actions.ts` (`createPost` one spelling per key + limit order; `activateFork` limit order), `src/services/fairness/weights.ts` (`mergeByAddress`), `split.ts`, `src/app/api/boot-confirm/route.ts` (sum per address), `src/services/bsv/tx-status.ts` (`secondOpinion`), `cook-confirm-sweep.ts`, `src/lib/pending-forks.ts` (`settled`), `fork-pay.ts`, `ForkModal.tsx`, `Feed.tsx`, tests.
+- **Tests:** 310 unit + 72 integration pass (new: two spellings of one key, junk calls against a payer's limit, take-back needs the second service, the kept payment record).
+- **Not done:** no real cook was paid for end to end on the live site. Quote expiry, the same-moment name race (CP-6) and `LAUNCH_TS` are open.
+- **Next:** pay for one cook on the live site with a small balance and watch it confirm.
+
 ## 2026-12-02 (seventh entry) — Panels moved onto the mock's sheets
 
 - **Category:** UI (display only).

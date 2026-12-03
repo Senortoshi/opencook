@@ -15,7 +15,12 @@ import { InstallProvider } from "@/contexts/InstallContext";
 import { useFeedPolling } from "@/hooks/useFeedPolling";
 import { useScrollTracker } from "@/hooks/useScrollTracker";
 import { buzz } from "@/lib/boot-burst";
-import { loadPendingForks, PENDING_FORKS_EVENT, type PendingFork } from "@/lib/pending-forks";
+import {
+  loadPendingForks,
+  PENDING_FORKS_EVENT,
+  type PendingFork,
+  waitingForks,
+} from "@/lib/pending-forks";
 import { MAX_POST_LENGTH } from "@/lib/post-content";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import { getStoredAnonName } from "@/services/bsv/identity";
@@ -194,7 +199,7 @@ function FeedContent({
     refreshCooks();
     const readPending = () => {
       try {
-        setPendingForks(loadPendingForks(window.localStorage));
+        setPendingForks(waitingForks(loadPendingForks(window.localStorage)));
       } catch {
         setPendingForks([]);
       }

@@ -7,6 +7,7 @@
  */
 
 import { P2PKH, PrivateKey, Script, Transaction, UnlockingScript } from "@bsv/sdk";
+import { headers } from "next/headers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/bsv/onchain", () => ({
@@ -28,6 +29,7 @@ vi.mock("@/services/bsv/tx-status", async (original) => ({
   ...(await original<typeof import("@/services/bsv/tx-status")>()),
   fetchTxStatus: vi.fn(),
   verifyMined: vi.fn(),
+  secondOpinion: vi.fn(),
 }));
 vi.mock("next/headers", () => ({
   headers: vi.fn().mockResolvedValue(new Map([["x-forwarded-for", "10.0.0.9"]])),
@@ -44,7 +46,7 @@ import {
   REVOKE_AFTER_MS,
   sweepCookPayments,
 } from "@/services/bsv/cook-confirm-sweep";
-import { fetchTxStatus, type TxStatus, verifyMined } from "@/services/bsv/tx-status";
+import { fetchTxStatus, secondOpinion, type TxStatus, verifyMined } from "@/services/bsv/tx-status";
 import { FAIRNESS_CONFIG } from "@/services/fairness/config";
 import { quoteCookFee } from "@/services/fairness/cook-fee";
 import { boostCreatorPubkey } from "@/services/fairness/creator";
@@ -182,6 +184,8 @@ async function payFee(
   return { txid, rawTx: tx.toHex(), quote: quoted.quote, token: quoted.token };
 }
 
+let testIp = 0;
+
 function activate(cookId: string, payment: Payment, payer: PrivateKey, signer = payer) {
   return activateFork(
     cookId,
@@ -224,6 +228,15 @@ describe("cooks — integration", () => {
     vi.clearAllMocks();
     vi.mocked(fetchTxStatus).mockResolvedValue(SEEN);
     vi.mocked(verifyMined).mockResolvedValue(900_000);
+    // The second service is sure it does not have the payment, unless a test says otherwise.
+    vi.mocked(secondOpinion).mockResolvedValue("absent");
+    // A fresh address per test, so the per-address limits do not carry over.
+    testIp++;
+    vi.mocked(headers).mockResolvedValue(
+      new Map([["x-forwarded-for", `10.0.${testIp}.9`]]) as unknown as Awaited<
+        ReturnType<typeof headers>
+      >
+    );
   });
 
   it("seeds the first cooks and files only posts that exist and predate the list", () => {
@@ -789,5 +802,76 @@ describe("cooks — integration", () => {
       status: "pending",
       claimPostId: post,
     });
+  });
+
+  it("takes a cook back after the deadline only when a second service is sure the payment is gone", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const payment = await payFee("frogrun", builder);
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
+    const created = (
+      db.prepare("SELECT created_at FROM cooks WHERE id = 'frogrun'").get() as {
+        created_at: string;
+      }
+    ).created_at;
+    const cook = { id: "frogrun", txid: payment.txid, createdAt: created };
+    const late = Date.parse(`${created.replace(" ", "T")}Z`) + REVOKE_AFTER_MS + 60_000;
+
+    // The broadcast service has lost track of it, but the second one has it.
+    vi.mocked(fetchTxStatus).mockResolvedValue(net("NOT_FOUND"));
+    vi.mocked(secondOpinion).mockResolvedValue("known");
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    vi.mocked(secondOpinion).mockResolvedValue("confirmed");
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    // The second service cannot be asked: wait.
+    vi.mocked(secondOpinion).mockResolvedValue(null);
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    // "Refused" from the broadcast service, yet the second one has it in a block: wait.
+    vi.mocked(fetchTxStatus).mockResolvedValue(net("REJECTED"));
+    vi.mocked(secondOpinion).mockResolvedValue("confirmed");
+    expect(await checkCookPayment(db, cook, late)).toBe("waiting");
+    expect((await getCooks()).map((c) => c.id)).toEqual(["frogrun"]);
+
+    // Both agree it is gone.
+    vi.mocked(fetchTxStatus).mockResolvedValue(net("NOT_FOUND"));
+    vi.mocked(secondOpinion).mockResolvedValue("absent");
+    expect(await checkCookPayment(db, cook, late)).toBe("revoked");
+  });
+
+  it("a stranger's junk calls cannot use up a payer's limit and stall a paid cook", async () => {
+    const builder = PrivateKey.fromRandom();
+    await postAs(spawnPostText("FrogRun", ""), builder);
+    const payment = await payFee("frogrun", builder);
+    // 25 calls naming the payer's key, signed by someone else (more than the
+    // per-key limit of 20), from another address.
+    const stranger = PrivateKey.fromRandom();
+    vi.mocked(headers).mockResolvedValue(
+      new Map([["x-forwarded-for", "10.9.9.9"]]) as unknown as Awaited<ReturnType<typeof headers>>
+    );
+    for (let i = 0; i < 25; i++) {
+      expect((await activate("frogrun", payment, builder, stranger)).ok).toBe(false);
+    }
+    vi.mocked(headers).mockResolvedValue(
+      new Map([["x-forwarded-for", "10.8.8.8"]]) as unknown as Awaited<ReturnType<typeof headers>>
+    );
+    expect(await activate("frogrun", payment, builder)).toEqual({ ok: true });
+  });
+
+  it("stores one spelling per key: upper-case is stored lower-case, the long form is refused", async () => {
+    const key = PrivateKey.fromRandom();
+    const canonical = key.toPublicKey().toString();
+    const post = async (spelling: string) => {
+      const fd = new FormData();
+      fd.set("content", "hello");
+      fd.set("author", "anon_abcd");
+      fd.set("pubkey", spelling);
+      fd.set("signature", sign(key, "hello"));
+      return createPost(fd);
+    };
+    expect(await post(canonical.toUpperCase())).toMatchObject({ ok: true });
+    expect(db.prepare("SELECT pubkey FROM posts").all()).toEqual([{ pubkey: canonical }]);
+    // The uncompressed (65-byte) form of a key is not accepted at all.
+    expect(await post(`04${"ab".repeat(64)}`)).toMatchObject({ ok: false });
+    expect(db.prepare("SELECT COUNT(*) c FROM posts").get()).toEqual({ c: 1 });
   });
 });

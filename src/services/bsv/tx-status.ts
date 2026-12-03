@@ -82,6 +82,39 @@ export async function fetchTxStatus(txid: string): Promise<TxStatus | null> {
   }
 }
 
+/** What the SECOND service (WhatsOnChain) says about a transaction. */
+export type SecondOpinion =
+  /** It has the transaction and it is in a block. */
+  | "confirmed"
+  /** It has the transaction, not in a block yet. */
+  | "known"
+  /** It definitely does not have it. */
+  | "absent";
+
+/**
+ * Ask the second service about `txid`. Null when it could not be reached or
+ * gave no clear answer. Used before a cook is taken back, so that the
+ * broadcast service alone (a wrong 404, a status that never moves on) can
+ * never cost someone a cook they paid for.
+ */
+export async function secondOpinion(txid: string): Promise<SecondOpinion | null> {
+  if (!/^[0-9a-f]{64}$/.test(txid)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(`${HEADERS_BASE}/tx/hash/${txid}`, { signal: controller.signal });
+    if (res.status === 404) return "absent";
+    if (!res.ok) return null;
+    const body = (await res.json()) as { txid?: unknown; confirmations?: unknown };
+    if (typeof body.txid !== "string" || body.txid.toLowerCase() !== txid) return null;
+    return typeof body.confirmations === "number" && body.confirmations > 0 ? "confirmed" : "known";
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Is `txid` really in the block the proof says? Computes the merkle root from
  * the proof and compares it with that block's header from WhatsOnChain.

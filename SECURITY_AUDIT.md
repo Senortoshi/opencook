@@ -347,3 +347,29 @@ time or deployment tag.
 - **Test gaps:** no test sends a fee payment through the real `/api/boot-confirm`,
   none checks that `activateFork` or `/api/boot-shares` honour the switch, and
   `fork-pay.ts` has no tests.
+
+## Second cook-payment audit before switching payments on (2026-12-02)
+
+Asked for by the contributor before turning cook payments on at the Railway deployment. One independent reviewer read the whole path; the top findings were then traced by hand before anything was changed. The core check (signed quote compared with the transaction's own outputs and record) was found sound: no way was found to take a cook live without paying the quoted recipients, to use one payment twice, to redirect who is paid, or to make the server wallet spend.
+
+### CP-10 (critical, was live for ordinary paid boosts too): one key posted under two spellings made every paid boost unrecordable — FIXED 2026-12-02
+`createPost` stored the public key exactly as sent, and contribution weights were grouped by that text. The same key written in lower and upper case counted as two contributors paid at ONE address; every split then carried two outputs to that address, and `/api/boot-confirm` failed on the payout table's one-row-per-transaction-and-address rule, on every retry. A payment that had already gone out could never be recorded, and a cook fee paid that way bought nothing. Two free posts were enough to cause it for everyone.
+**Fix:** `createPost` keeps one spelling per key (`normalizePubkey`; the long uncompressed form is refused); `weights.ts` `mergeByAddress` gives one entry per address whatever is already stored; `split.ts` matches the creator by address as well; `/api/boot-confirm` sums outputs per address before recording.
+
+### CP-11 (high): anyone could use up a payer's rate limit and stall a paid activation — FIXED 2026-12-02
+`activateFork` and `createPost` counted a call against the public key the caller NAMED, before checking the signature. Junk calls naming a victim's key stopped the victim's own calls; in `activateFork` that left a paid cook unstarted while someone else took the name.
+**Fix:** a per-IP limit runs first; the per-key limit runs only after the signature is verified.
+
+### CP-12 (high): a cook could be taken back on the broadcast service's word alone — FIXED 2026-12-02
+After three hours the sweep revoked on any answer other than "mined", including the service simply not knowing the payment.
+**Fix:** `secondOpinion` (WhatsOnChain). Past the deadline a cook is taken back only when the second service is sure it does not have the payment; a "refused" answer is ignored when the second service has the payment in a block.
+
+### CP-13 (high): the browser threw away the only copy of the signed quote — FIXED 2026-12-02
+The waiting-payment record was deleted when the cook went live and when the name turned out to be taken. If the cook was later taken back, or the name came free, the payment could not be used again (a fresh quote has different shares) and the screen would build a second payment.
+**Fix:** a paid record is kept and marked settled (`settlePendingFork`); a retry re-sends the same payment.
+
+### Still open — known, not fixed
+- **CP-5 / stale quotes (medium, design).** A signed quote never expires. While the pool is empty (`LAUNCH_TS` unset, as on the Railway deployment today) the fee for a new cook is paid 95% back to the payer's own claim post, so a name costs about 5% of the fee. Nobody else loses money by it; it is a pricing question for the owner.
+- **CP-6 (medium).** Two people who pay for the same name within moments of each other: the first payment recorded gets the name, the second has paid contributors and holds nothing (the record is now kept, so the payment is usable if the name comes free, but not otherwise). The quote endpoint refuses once a name is live, which keeps the window to seconds.
+- **Squatting with a payment that is later replaced (medium).** Holds a name, with no builder and no earnings, for up to three hours per try.
+- **Low:** a stranger can register someone's fee payment against a different post (the cook still starts; the other post gets the spotlight); two deployments sharing one wallet key accept each other's quotes; the server wallet spends unconfirmed incoming coins (not widened by this switch).

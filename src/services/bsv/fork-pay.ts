@@ -25,8 +25,9 @@ import {
   loadPendingForks,
   type PendingFork,
   type PendingForkQuote,
-  removePendingFork,
+  reopenPendingFork,
   setPendingForkPayment,
+  settlePendingFork,
 } from "@/lib/pending-forks";
 
 export type ForkPayResult =
@@ -126,9 +127,12 @@ async function finish(
       if (activated.ok || activated.reason !== "not_seen") break;
     }
     if (!activated.ok) {
+      reopenPendingFork(store, fork.id);
       return { status: "paid_not_live", reason: activated.reason ?? "not activated", payment };
     }
-    removePendingFork(store, fork.id);
+    // Kept (marked settled), not removed: if the cook is taken back before its
+    // block, this same payment must be usable again, never a second one.
+    settlePendingFork(store, fork.id);
     return { status: "live" };
   } catch (e) {
     return {

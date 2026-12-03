@@ -1,7 +1,7 @@
 import { PrivateKey } from "@bsv/sdk";
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it } from "vitest";
-import { _clearWeightsCache, calculateWeights } from "./weights";
+import { _clearWeightsCache, calculateWeights, mergeByAddress } from "./weights";
 
 function createTestDb() {
   const db = new Database(":memory:");
@@ -204,5 +204,32 @@ describe("calculateWeights", () => {
     expect(weights).toHaveLength(1);
     expect(weights[0].pubkey).toBe(key.pubkey);
     expect(weights[0].postCount).toBe(1); // only the post-launch post
+  });
+
+  it("gives one entry per address when one key posted under two spellings", () => {
+    const db = createTestDb();
+    const key = makeKey();
+    const other = makeKey();
+    addPost(db, key.pubkey);
+    addPost(db, key.pubkey.toUpperCase());
+    addPost(db, other.pubkey);
+    _clearWeightsCache();
+    const weights = calculateWeights(db, PAST);
+    expect(weights).toHaveLength(2);
+    expect(new Set(weights.map((w) => w.address)).size).toBe(2);
+    const mine = weights.find((w) => w.address === key.address);
+    expect(mine?.postCount).toBe(2);
+  });
+
+  it("mergeByAddress adds weights up and changes no total", () => {
+    const merged = mergeByAddress([
+      { address: "a", weight: 1, postCount: 1, totalBoots: 0 },
+      { address: "b", weight: 2, postCount: 1, totalBoots: 3 },
+      { address: "a", weight: 0.5, postCount: 2, totalBoots: 1 },
+    ]);
+    expect(merged).toEqual([
+      { address: "a", weight: 1.5, postCount: 3, totalBoots: 1 },
+      { address: "b", weight: 2, postCount: 1, totalBoots: 3 },
+    ]);
   });
 });

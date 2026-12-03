@@ -10,7 +10,7 @@ import {
   addPendingFork,
   PENDING_FORKS_EVENT,
   type PendingFork,
-  removePendingFork,
+  settlePendingFork,
 } from "@/lib/pending-forks";
 import { MAX_POST_LENGTH, normalizePostContent } from "@/lib/post-content";
 
@@ -110,7 +110,7 @@ export function ForkModal({
     set({ name: "working", label: fork.payment ? "Finishing…" : "Paying…" });
     const status = await getCookStatus(fork.id, identity.pubkey).catch(() => null);
     if (status?.status === "live") {
-      removePendingFork(window.localStorage, fork.id);
+      settlePendingFork(window.localStorage, fork.id);
       notifyPending();
       set(
         status.yours
@@ -146,7 +146,7 @@ export function ForkModal({
       result.status === "name_taken" ||
       (result.status === "paid_not_live" && result.reason === "name_taken")
     ) {
-      removePendingFork(window.localStorage, fork.id);
+      settlePendingFork(window.localStorage, fork.id);
       notifyPending();
       set({ name: "taken", cookName: fork.name, paid: result.status === "paid_not_live" });
     } else if (result.status === "needs_funds") {

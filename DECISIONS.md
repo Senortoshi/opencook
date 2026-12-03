@@ -591,6 +591,15 @@ Direction from the contributor, for the owner to accept or change. The simplifie
 - **Qualifying (proposed, not decided — the "share stops if the work stops" part is withdrawn, see research above):** a low bar to start (fee plus a repo linked to the spawner's address), the evidence shown on the cook for boosters to judge, and the builder share paid only while the repo shows recent work; when it goes quiet the share goes to the contributor pool until the builder returns. No money is held or clawed back, because only future boosts are redirected.
 - **OPEN:** the qualifying rule above; how the creator share is divided between a fork's builder and the builders before it, and how many generations back it reaches; what happens to boosts of an idea post before anyone spawns it.
 
+## Cook payments switched ON at the Railway deployment (2026-12-02) — THE CONTRIBUTOR'S DECISION, OWNER NOT ASKED
+
+The contributor asked for cook payments to be turned on at their Railway deployment. Told that the notes in this repo say not to do that where a real wallet key is held until the payment code is audited and the owner has signed off, they chose: **audit first, then on.**
+
+- **The audit** is SECURITY_AUDIT.md "Second cook-payment audit before switching payments on". Four findings were fixed first (CP-10 to CP-13); CP-10 also affected ordinary paid boosts that were already live.
+- **What is still true:** the owner has NOT signed off. The fee amount is not fixed by the owner (default 1 BSV). `LAUNCH_TS` is not set on that deployment, so the pool is empty and a new cook costs about 5% of the fee in practice. CP-6 stands: two people paying for one name at the same moment, the second one's fee is spent for nothing.
+- **Scope:** this is one setting on one deployment (`COOK_PAYMENTS_DISABLED=false`). Setting it back to `true` hides and refuses cook payments again; cooks already paid for stay. It says nothing about the main site.
+- **The fixes change settled code paths** (`createPost`, `/api/boot-confirm`, weights, split). None relaxes a check: one spelling per key is stricter; the per-key rate limits still apply, after the signature instead of before, with a per-IP limit in front. The split and who is paid are unchanged except that two entries for one address are now one.
+
 ## Panels are the mock's sheets (2026-12-02)
 
 The contributor, after the motion pass: "missing the design of the mock". Side-by-side screenshots of the mock and the build at phone size showed the feed, header, composer and menu already matched; the panels did not. The build had bordered boxes with a gold stripe pinned near the top, and two small floating boxes (account, plus menu). The mock has one flat sheet for everything.

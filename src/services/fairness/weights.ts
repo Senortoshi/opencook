@@ -38,6 +38,31 @@ interface PostRow {
 }
 
 /**
+ * One entry per ADDRESS. The same key can be written more than one way
+ * (upper-case hex, the long uncompressed form) and every spelling pays the
+ * same address. Left as separate entries, a split would carry two outputs to
+ * one address, which the payout record refuses (one row per transaction and
+ * address) — a payment that can then never be recorded. Weights add up, so
+ * merging changes nobody's share.
+ */
+export function mergeByAddress<
+  T extends { address: string; weight: number; postCount: number; totalBoots: number },
+>(entries: T[]): T[] {
+  const byAddress = new Map<string, T>();
+  for (const entry of entries) {
+    const seen = byAddress.get(entry.address);
+    if (!seen) {
+      byAddress.set(entry.address, { ...entry });
+    } else {
+      seen.weight += entry.weight;
+      seen.postCount += entry.postCount;
+      seen.totalBoots += entry.totalBoots;
+    }
+  }
+  return Array.from(byAddress.values());
+}
+
+/**
  * Derive BSV address from a pubkey string.
  */
 function pubkeyToAddress(pubkey: string): string {
@@ -94,7 +119,7 @@ export function calculateWeights(
     byPubkey.set(resolvedPubkey, entry);
   }
 
-  const result = Array.from(byPubkey.entries())
+  const perKey = Array.from(byPubkey.entries())
     .filter(([, data]) => data.weight > 0)
     .map(([pubkey, data]) => ({
       pubkey,
@@ -104,6 +129,7 @@ export function calculateWeights(
       totalBoots: data.boots,
     }))
     .filter((c) => c.address !== ""); // Exclude invalid pubkeys
+  const result = mergeByAddress(perKey);
 
   _cachedWeights = result;
   _weightsCachedAt = now;

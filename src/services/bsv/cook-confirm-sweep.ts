@@ -8,7 +8,8 @@
  *     from a second service  → `confirmCook`: the cook is final, has a
  *     builder, and can be forked;
  *   - refused by the network (it lost a double-spend) → `revokeCook` at once;
- *   - still not in a block long after it should be → `revokeCook`.
+ *   - still not in a block long after it should be, AND a second service
+ *     (WhatsOnChain) is sure it does not have the payment → `revokeCook`.
  *
  * So an unconfirmed payment never buys anything that lasts: cheat and the
  * cook is gone, with nothing collected in the meantime (an unconfirmed cook
@@ -26,7 +27,7 @@
 import { confirmCook, markCookChecked, revokeCook, unconfirmedCooks } from "@/lib/cooks-db";
 import { db as defaultDb } from "@/lib/db";
 import { processState } from "@/lib/process-state";
-import { fetchTxStatus, paymentStanding, verifyMined } from "./tx-status";
+import { fetchTxStatus, paymentStanding, secondOpinion, verifyMined } from "./tx-status";
 
 type DB = typeof defaultDb;
 
@@ -68,6 +69,8 @@ export async function checkCookPayment(
   // Mined but no proof handed over yet: never revoke a mined payment.
   if (standing === "mined") return "waiting";
   if (standing === "dead") {
+    // A second service must not say it is in a block.
+    if ((await secondOpinion(cook.txid)) === "confirmed") return "waiting";
     console.warn(
       `[OpenCook] cook ${cook.id}: payment ${cook.txid.slice(0, 16)}… refused — revoked`
     );
@@ -77,6 +80,10 @@ export async function checkCookPayment(
   // the service could not be reached, and silence never revokes.
   const age = now - sqliteUtcMs(cook.createdAt);
   if (status && age > REVOKE_AFTER_MS) {
+    // Past the deadline the broadcast service still does not call it mined.
+    // Take the cook back only when a second, unrelated service is SURE it does
+    // not have the payment at all. If it has it (or cannot be asked), wait.
+    if ((await secondOpinion(cook.txid)) !== "absent") return "waiting";
     console.warn(
       `[OpenCook] cook ${cook.id}: payment ${cook.txid.slice(0, 16)}… not mined (${status.txStatus}) — revoked`
     );
