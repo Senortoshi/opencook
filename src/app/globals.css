@@ -31,6 +31,90 @@ body {
   display: none;
 }
 
+/* Feel (as in the mock): the grey flash a phone draws over a tapped control is
+   off — every control has its own pressed state — and text is antialiased.
+   `touch-action: manipulation` drops the double-tap-zoom wait, so a tap acts
+   at once; scrolling and pinch-zoom are unaffected. */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+}
+a,
+button,
+input,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* A post arriving in the feed: it rises 8px into place. */
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* The boost icon after a boost lands, and the send button when it replaces
+   the mic. */
+@keyframes bump {
+  40% {
+    transform: scale(1.35);
+  }
+}
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* The boots that fly up from the button when a boost lands (lib/boot-burst.ts). */
+.boot-burst {
+  position: fixed;
+  z-index: 80;
+  pointer-events: none;
+  opacity: 0;
+  font-size: 20px;
+  line-height: 1;
+  animation: bootFly 0.9s ease-out forwards;
+}
+@keyframes bootFly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx)), -110px) rotate(var(--r)) scale(1.2);
+  }
+}
+
+/* Someone who asked their device for less motion gets none of the above. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .boot-burst {
+    display: none;
+  }
+}
+
 /* iOS Safari auto-zooms on inputs with font-size < 16px and doesn't auto-zoom-out.
    Force 16px on mobile to prevent the zoom-and-stay-zoomed bug. !important is
    needed to beat Tailwind's text-sm / text-xs utilities applied on inputs.

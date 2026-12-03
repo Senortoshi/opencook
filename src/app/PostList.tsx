@@ -5,6 +5,7 @@ import { BootIcon } from "@/components/icons/BootIcon";
 import { useBootContext } from "@/contexts/BootContext";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 import { useBoot } from "@/hooks/useBoot";
+import { bootBurst } from "@/lib/boot-burst";
 import { cookTagFor } from "@/lib/cooks";
 import { isLongPost } from "@/lib/post-content";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
@@ -71,6 +72,9 @@ function BootButton({
   const { boot } = useBoot({ onBooted, onFundNeeded, onFreeBootUsed });
   const [optimisticBoots, setOptimisticBoots] = useState(0);
   const prevBootCountRef = useRef(bootCount);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // Goes up by one each time a boost of this post lands: replays the icon's bump.
+  const [bumps, setBumps] = useState(0);
 
   useEffect(() => {
     setOptimisticBoots(0);
@@ -110,7 +114,12 @@ function BootButton({
     const result = await boot(postId, identity);
     if (!result.success) {
       setOptimisticBoots((prev) => Math.max(0, prev - 1));
+      return;
     }
+    // Landed: bump the icon and send a few boots flying from it.
+    setBumps((n) => n + 1);
+    const box = buttonRef.current?.getBoundingClientRect();
+    if (box) bootBurst(box.left + box.width / 2, box.top + box.height / 2);
   }
 
   const displayCount = bootCount + optimisticBoots;
@@ -127,11 +136,12 @@ function BootButton({
       {/* Bare icon with the count beneath — no ring. -m-2 + min 44px keeps the
           tap target finger-sized while the column stays narrow. */}
       <button
+        ref={buttonRef}
         type="button"
         onClick={handleBoot}
         disabled={anyBooting || throttled || !canBoot}
         aria-label={displayCount > 0 ? `Boot this post, ${displayCount} so far` : "Boot this post"}
-        className={`group/boot relative -m-2 flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-full transition-all active:scale-90 disabled:cursor-not-allowed disabled:active:scale-100 ${
+        className={`group/boot relative -m-2 flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-full transition-[opacity,scale] duration-150 active:scale-[0.85] disabled:cursor-not-allowed disabled:active:scale-100 ${
           isDimmed ? "opacity-40" : ""
         } ${!canBoot && !anyBooting ? "disabled:opacity-30" : ""}`}
         title={title}
@@ -146,7 +156,12 @@ function BootButton({
             )}
           </>
         ) : (
-          <>
+          <span
+            key={bumps}
+            className={`flex flex-col items-center gap-0.5 ${
+              bumps > 0 ? "animate-[bump_0.4s_cubic-bezier(0.2,0.9,0.25,1)]" : ""
+            }`}
+          >
             <BootIcon
               size={17}
               className={
@@ -160,7 +175,7 @@ function BootButton({
                 {displayCount}
               </span>
             )}
-          </>
+          </span>
         )}
       </button>
 
@@ -264,6 +279,11 @@ interface PostListProps {
   onFork?: () => void;
   /** Open another cook (the "fork of" link in a fork's header). */
   onOpenCookId?: (cookId: string) => void;
+  /**
+   * `author\ncontent` of posts this browser just made. They were already on
+   * screen as "sending" rows, so their confirmed rows do not rise in again.
+   */
+  ownPostKeys?: Set<string>;
   /**
    * ORIGIN list opened at a post found by search: that post is first, marked,
    * and the list is NOT the start of the feed — so no founding block above it
@@ -377,7 +397,22 @@ export function PostList({
   onFork,
   onOpenCookId,
   jumpPostId,
+  ownPostKeys,
 }: PostListProps) {
+  // Posts that arrive while the live feed is open rise into place. `seenMaxRef`
+  // is the newest id already drawn (updated after each commit); anything newer
+  // in LIVE is an arrival and stays in `arrivedRef`, so a re-render in the
+  // middle of the animation does not cut it short. Leaving LIVE forgets them,
+  // so coming back does not replay the animation for a whole screen of rows.
+  const seenMaxRef = useRef<number | null>(null);
+  const arrivedRef = useRef<Set<number>>(new Set());
+  const newestId = posts.length > 0 ? posts[posts.length - 1].id : 0;
+  if (seenMaxRef.current === null) seenMaxRef.current = newestId;
+  useEffect(() => {
+    if (mode !== "live") arrivedRef.current.clear();
+    seenMaxRef.current = Math.max(seenMaxRef.current ?? 0, newestId);
+  }, [mode, newestId]);
+
   // Re-render every 60s so "Today" / "Yesterday" roll over at midnight.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -391,6 +426,15 @@ export function PostList({
   // does not change the height of the list in any way that matters to scroll.
   const [localTime, setLocalTime] = useState(false);
   useEffect(() => setLocalTime(true), []);
+
+  function arrived(post: Post): boolean {
+    if (mode !== "live") return false;
+    if (arrivedRef.current.has(post.id)) return true;
+    if (post.id <= (seenMaxRef.current ?? 0)) return false;
+    if (ownPostKeys?.has(`${post.author_name}\n${post.content}`)) return false;
+    arrivedRef.current.add(post.id);
+    return true;
+  }
 
   const unreadIndex =
     mode === "live" && firstUnreadId != null ? posts.findIndex((p) => p.id === firstUnreadId) : -1;
@@ -471,7 +515,7 @@ export function PostList({
                   observerRef.current.observe(el);
                 }
               }}
-              className={`group border-b border-white/[0.09] pb-[13px] pt-3 ${post.id === jumpPostId ? "-mx-4 px-4 bg-amber-500/[0.13] " : ""}`}
+              className={`group border-b border-white/[0.09] pb-[13px] pt-3 ${post.id === jumpPostId ? "-mx-4 px-4 bg-amber-500/[0.13] " : ""}${arrived(post) ? "animate-[rise_0.25s_ease-out_backwards]" : ""}`}
             >
               <div className="flex items-start gap-3">
                 <div className="flex-1 min-w-0">

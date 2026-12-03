@@ -189,6 +189,63 @@ export function SideMenu({
     if (searchFocusTick > 0) searchRef.current?.focus({ preventScroll: true });
   }, [searchFocusTick]);
 
+  // ── Swipe the drawer shut ── The drawer follows a finger dragged left and,
+  // on release, closes if it was pulled a third of the way or flicked. Styles
+  // are written straight to the two elements while the finger is down (no
+  // render per frame) and removed on release, so the normal open/close
+  // transition takes over from wherever the drawer was let go. A mostly
+  // vertical drag is left alone: that is the list scrolling.
+  const asideRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{
+    x: number;
+    y: number;
+    at: number;
+    dx: number;
+    axis: "x" | "y" | null;
+  } | null>(null);
+
+  function onTouchStart(e: React.TouchEvent) {
+    if (!open || wide || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    dragRef.current = { x: t.clientX, y: t.clientY, at: Date.now(), dx: 0, axis: null };
+  }
+  function onTouchMove(e: React.TouchEvent) {
+    const drag = dragRef.current;
+    const aside = asideRef.current;
+    if (!drag || !aside) return;
+    const dx = e.touches[0].clientX - drag.x;
+    const dy = e.touches[0].clientY - drag.y;
+    if (!drag.axis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      drag.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    }
+    if (drag.axis !== "x") return;
+    drag.dx = Math.min(0, dx);
+    aside.style.transition = "none";
+    aside.style.translate = `${drag.dx}px 0`;
+    const scrim = scrimRef.current;
+    if (scrim) {
+      scrim.style.transition = "none";
+      scrim.style.opacity = String(Math.max(0, 1 + drag.dx / aside.offsetWidth));
+    }
+  }
+  function onTouchEnd() {
+    const drag = dragRef.current;
+    const aside = asideRef.current;
+    dragRef.current = null;
+    if (!drag || !aside || drag.axis !== "x") return;
+    aside.style.transition = "";
+    aside.style.translate = "";
+    const scrim = scrimRef.current;
+    if (scrim) {
+      scrim.style.transition = "";
+      scrim.style.opacity = "";
+    }
+    const flicked = drag.dx < -30 && Date.now() - drag.at < 250;
+    if (flicked || drag.dx < -aside.offsetWidth / 3) onClose();
+  }
+
   function go(action: () => void) {
     onClose();
     action();
@@ -201,6 +258,7 @@ export function SideMenu({
     <>
       {/* Scrim — tap outside to close. */}
       <div
+        ref={scrimRef}
         aria-hidden="true"
         onClick={onClose}
         className={`fixed inset-0 z-40 bg-black/55 transition-opacity duration-200 lg:hidden ${
@@ -209,10 +267,15 @@ export function SideMenu({
       />
 
       <aside
+        ref={asideRef}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
         id="side-menu"
         aria-label="Menu"
         inert={!open && !wide}
-        className={`fixed inset-y-0 left-0 z-[45] flex w-[min(84vw,320px)] flex-col lg:w-[300px] border-r border-zinc-900 bg-[#0c0c0c] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] transition-transform duration-300 ease-[cubic-bezier(0.2,0.9,0.25,1)] motion-reduce:transition-none ${
+        className={`fixed inset-y-0 left-0 z-[45] flex w-[min(84vw,320px)] flex-col lg:w-[300px] border-r border-zinc-900 bg-[#0c0c0c] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] touch-pan-y will-change-transform transition-transform duration-[280ms] ease-[cubic-bezier(0.2,0.9,0.25,1)] motion-reduce:transition-none ${
           open ? "translate-x-0" : "-translate-x-[102%] lg:translate-x-0"
         }`}
       >

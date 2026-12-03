@@ -2,6 +2,16 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-02 (fifth entry) — Motion pass on the feed, menu and composer
+
+- **Category:** UI (display only). On `feature/spawn-projects`. No back-end file changed.
+- **Files:** `src/app/globals.css` (tap flash off, `rise` / `bump` / `pop` / boot-burst keyframes, reduced-motion rule), `src/lib/boot-burst.ts` (new: `bootBurst`, `buzz`), `src/app/PostList.tsx` (boost bump and burst after success; arriving posts rise in; `ownPostKeys`), `src/app/Feed.tsx` (floating ↓ button; sending rows laid out like confirmed rows, with the day line; `SWITCH_MS`), `src/app/SideMenu.tsx` (swipe to close), `src/app/PostForm.tsx` (send button pop). Details in DECISIONS "Motion pass".
+- **Found by measuring, then fixed:** the ↓ button resized the feed by 20px when it appeared; the first post of a new day jumped about 40px when the server confirmed it.
+- **Checked:** `tsc`, Biome on the changed files, 295 unit tests, a scripted headless-Chrome run at phone size including a real local post.
+- **Not checked:** the boost bump and burst (no boost can succeed locally without a wallet key), a post arriving from someone else, any real phone, the keyboard up. Not deployed.
+- **Ruled out for now:** the feed sliding aside under the menu, the blurred see-through header, opening the menu by an edge swipe (reasons in DECISIONS).
+- **Next:** the contributor tries it on a phone; then either deploy to Railway or take on the header and menu-slide items as their own change.
+
 ## 2026-12-02 (fourth entry) — Cook payments: instant, then final at the block
 
 - **Category:** security, money path (cooks). Cook payments stay switched off.

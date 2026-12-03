@@ -4,6 +4,7 @@ The working sessions behind OpenCook, one file each, newest first. Written by `s
 
 Each file holds what the contributor typed and what the AI replied. Tool calls, their output and the AI's private reasoning are left out. Keys, emails and machine paths are blanked.
 
+- [2026-12-03: Gm fam lets pray](2026-12-03-f6c32b5e.md)
 - [2026-12-02: Railway login](2026-12-02-c3db82bc.md)
 - [2026-12-01: Fuckgatekeepers.com cook connection](2026-12-01-6b667289.md)
 - [2026-11-28: Casual check-in about feeling down](2026-11-28-c02d6c80.md)

@@ -14,9 +14,10 @@ import { IdentityProvider, useIdentityContext } from "@/contexts/IdentityContext
 import { InstallProvider } from "@/contexts/InstallContext";
 import { useFeedPolling } from "@/hooks/useFeedPolling";
 import { useScrollTracker } from "@/hooks/useScrollTracker";
+import { buzz } from "@/lib/boot-burst";
 import { loadPendingForks, PENDING_FORKS_EVENT, type PendingFork } from "@/lib/pending-forks";
 import { MAX_POST_LENGTH } from "@/lib/post-content";
-import { timeAgo } from "@/lib/utils";
+import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import { getStoredAnonName } from "@/services/bsv/identity";
 import type { BootboardData, Cook, Post } from "@/types";
 import {
@@ -43,6 +44,13 @@ const COOK_READ_KEY = "opencook_cook_read";
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export type FeedMode = "live" | "origin";
+
+/**
+ * Shortest time the old view takes to fade out when switching between the main
+ * feed, the beginning, a cook or a search hit. Matches the fade-out below
+ * (duration-100) with a little room, so the swap happens while nothing shows.
+ */
+const SWITCH_MS = 130;
 
 // A post that was added optimistically before the server confirms it.
 interface OptimisticPost {
@@ -265,6 +273,12 @@ function FeedContent({
     [optimisticPosts, serverPosts]
   );
 
+  // Posts made here, as PostList sees them once confirmed (see `ownPostKeys`).
+  const ownPostKeys = useMemo(
+    () => new Set(optimisticPosts.map((op) => `${op.author_name}\n${op.content}`)),
+    [optimisticPosts]
+  );
+
   const handlePostRejected = useCallback((tempId: number, reason?: string) => {
     // Mark as failed, then auto-remove after 3 seconds
     setOptimisticPosts((prev) =>
@@ -286,6 +300,7 @@ function FeedContent({
         },
         ...prev,
       ]);
+      buzz(8);
       // Poll 500ms after posting to confirm quickly
       setTimeout(refresh, 500);
       // In a cook's feed (static, not polled) reload it so the post shows up.
@@ -487,7 +502,7 @@ function FeedContent({
       setFading(true);
       const started = Date.now();
       const page = await getForwardPosts(post.id - 1).catch(() => [] as Post[]);
-      const wait = 220 - (Date.now() - started);
+      const wait = SWITCH_MS - (Date.now() - started);
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       const list = page.length > 0 ? page : [post];
       setOriginPosts(list);
@@ -510,7 +525,7 @@ function FeedContent({
       setFading(true);
       const started = Date.now();
       const posts = await getCookPosts(cook.id).catch(() => [] as Post[]);
-      const wait = 220 - (Date.now() - started);
+      const wait = SWITCH_MS - (Date.now() - started);
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       setOriginPosts(posts);
       setOriginHasMore(false);
@@ -556,13 +571,13 @@ function FeedContent({
   reloadActiveCookRef.current = reloadActiveCook;
 
   // "Genesis" → ORIGIN: cross-fade out, load the oldest window, land at the top,
-  // fade in. A ~220ms floor keeps a fast fetch from flickering.
+  // fade in. The SWITCH_MS floor keeps a fast fetch from flickering.
   const handleGoOrigin = useCallback(async () => {
     if (fading) return;
     setFading(true);
     const started = Date.now();
     const oldest = await getOldestPosts();
-    const wait = 220 - (Date.now() - started);
+    const wait = SWITCH_MS - (Date.now() - started);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     setOriginPosts(oldest);
     setOriginHasMore(oldest.length === 100);
@@ -579,7 +594,7 @@ function FeedContent({
   const handleGoLive = useCallback(async () => {
     if (fading) return;
     setFading(true);
-    await new Promise((r) => setTimeout(r, 180));
+    await new Promise((r) => setTimeout(r, SWITCH_MS));
     setOlderPosts([]);
     const hasMore = serverPostsRef.current.length >= 100;
     setLiveHasMore(hasMore);
@@ -674,6 +689,7 @@ function FeedContent({
 
   // The ↓ pill returns to LIVE in origin mode, else jumps to the newest.
   const handleDownButton = mode === "origin" ? handleGoLive : scrollToBottom;
+  const showDown = mode === "origin" || !isAtBottom;
   // Already reading from the beginning: the menu row just returns to the top.
   const scrollToTop = useCallback(() => {
     scrollRef.current?.scrollTo({ top: 0 });
@@ -738,119 +754,143 @@ function FeedContent({
         </div>
       </div>
 
-      {/* Scrollable posts area */}
-      <div
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto overscroll-y-contain relative scrollbar-hide"
-        style={{ scrollbarWidth: "none" }}
-      >
-        {/* Cross-fade between LIVE and ORIGIN — opacity only, no scroll animation. */}
-        <div className={`transition-opacity duration-200 ${fading ? "opacity-0" : "opacity-100"}`}>
-          <PostList
-            posts={renderedPosts}
-            mode={mode}
-            firstUnreadId={mode === "live" ? firstUnreadIdRef.current : undefined}
-            genesisRef={genesisRef}
-            bottomRef={bottomRef}
-            observerRef={observerRef}
-            fwdSentinelRef={fwdSentinelRef}
-            originHasMore={originHasMore}
-            isLoadingForward={isLoadingForward}
-            topSentinelRef={topSentinelRef}
-            liveHasMore={liveHasMore}
-            isLoadingOlder={isLoadingOlder}
-            oldestServerId={oldestServerId}
-            onBooted={refresh}
-            onAskAgent={handleAskAgent}
-            onFundNeeded={(address, balance, fee) => {
-              setUserAddress(address);
-              setUserBalance(balance);
-              setFundFee(fee);
-              setShowFundModal(true);
-            }}
-            onFreeBootUsed={handleFreeBootUsed}
-            bootPrice={bootPrice}
-            freeBootsRemaining={freeBootsRemaining}
-            cook={activeCook}
-            onFork={
-              cooksOpen ? () => activeCook && setForkTarget({ parent: activeCook }) : undefined
-            }
-            onOpenCookId={openCookById}
-            jumpPostId={jumpPostId}
-          />
-
-          {/* Optimistic posts — appear at the bottom (newest), full opacity since server confirms in ~50ms */}
-          {mode === "live" && pendingOptimistic.length > 0 && (
-            <div className="mx-auto max-w-2xl px-4 pb-2 divide-y divide-zinc-800/60">
-              {pendingOptimistic.map((op) => (
-                <article key={op.id} className={`py-3 ${op.failed ? "opacity-50" : ""}`}>
-                  <div className="flex items-start gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex min-h-5 items-center gap-2 text-[13px] text-zinc-500">
-                        <span className="font-medium text-zinc-400">{op.author_name}</span>
-                        <span>·</span>
-                        <time>{timeAgo(op.created_at)}</time>
-                        {op.failed && (
-                          <span className="text-red-400 text-[10px]">
-                            {op.failReason === "rate_limited"
-                              ? "Too fast — try again"
-                              : op.failReason === "daily_limit"
-                                ? "Daily post limit reached"
-                                : op.failReason === "paused"
-                                  ? "Posting briefly paused"
-                                  : op.failReason === "rejected_content"
-                                    ? "Can't be posted"
-                                    : op.failReason === "too_long"
-                                      ? `Too long — ${MAX_POST_LENGTH} character max`
-                                      : "Failed to post"}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-[17px] leading-[1.38] tracking-[-0.012em] text-zinc-100 whitespace-pre-wrap break-words">
-                        {op.content}
-                      </p>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ↓ pill — jump to newest (live) or back to latest (origin) */}
-      {(mode === "origin" || !isAtBottom) && (
-        <div className="shrink-0 flex justify-end mx-auto max-w-2xl px-4">
-          <button
-            type="button"
-            onClick={handleDownButton}
-            aria-label={mode === "origin" ? "Back to latest" : "Scroll to bottom"}
-            className="relative -mb-5 z-30 w-10 h-10 -translate-y-3 flex items-center justify-center rounded-full bg-zinc-800 border border-zinc-700 shadow-lg hover:bg-zinc-700 transition-colors mr-2"
+      {/* Scrollable posts area. The wrapper only exists to hold the ↓ button
+          over the feed, so showing or hiding it never changes the feed's size. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          className="flex-1 overflow-y-auto overscroll-y-contain relative scrollbar-hide"
+          style={{ scrollbarWidth: "none" }}
+        >
+          {/* Cross-fade between views — opacity only, no scroll animation. Out
+              quickly, in a little slower. */}
+          <div
+            className={`transition-opacity ${fading ? "opacity-0 duration-100" : "opacity-100 duration-200"}`}
           >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-              className="text-zinc-300"
-            >
-              <path
-                d="M8 3v10m0 0l-4-4m4 4l4-4"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            {unreadCount > 0 && (
-              <span className="absolute -top-2 -right-1 min-w-[20px] h-5 flex items-center justify-center rounded-full bg-amber-500 text-black text-[11px] font-bold px-1.5">
-                {unreadCount}
-              </span>
+            <PostList
+              posts={renderedPosts}
+              mode={mode}
+              firstUnreadId={mode === "live" ? firstUnreadIdRef.current : undefined}
+              genesisRef={genesisRef}
+              bottomRef={bottomRef}
+              observerRef={observerRef}
+              fwdSentinelRef={fwdSentinelRef}
+              originHasMore={originHasMore}
+              isLoadingForward={isLoadingForward}
+              topSentinelRef={topSentinelRef}
+              liveHasMore={liveHasMore}
+              isLoadingOlder={isLoadingOlder}
+              oldestServerId={oldestServerId}
+              onBooted={refresh}
+              onAskAgent={handleAskAgent}
+              onFundNeeded={(address, balance, fee) => {
+                setUserAddress(address);
+                setUserBalance(balance);
+                setFundFee(fee);
+                setShowFundModal(true);
+              }}
+              onFreeBootUsed={handleFreeBootUsed}
+              bootPrice={bootPrice}
+              freeBootsRemaining={freeBootsRemaining}
+              cook={activeCook}
+              onFork={
+                cooksOpen ? () => activeCook && setForkTarget({ parent: activeCook }) : undefined
+              }
+              onOpenCookId={openCookById}
+              jumpPostId={jumpPostId}
+              ownPostKeys={ownPostKeys}
+            />
+
+            {/* Posts being sent — at the bottom (newest), oldest first. Each row
+                is laid out exactly like a confirmed row in PostList (same
+                spacing, same time format, a blank column where the boost
+                button will be), so nothing moves when the server's copy
+                replaces it. */}
+            {mode === "live" && pendingOptimistic.length > 0 && (
+              <div className="mx-auto max-w-2xl px-4">
+                {/* The day line a confirmed row would get when it is the first
+                    post of a new day. */}
+                {(liveList.length === 0 ||
+                  dayKey(liveList[liveList.length - 1].created_at, true) !==
+                    dayKey(pendingOptimistic[pendingOptimistic.length - 1].created_at, true)) && (
+                  <div className="flex justify-center pb-1.5 pt-4 animate-[rise_0.25s_ease-out_backwards]">
+                    <span className="text-[12.5px] font-medium text-zinc-500">
+                      {dayLabel(pendingOptimistic[pendingOptimistic.length - 1].created_at, true)}
+                    </span>
+                  </div>
+                )}
+                {[...pendingOptimistic].reverse().map((op) => (
+                  <article
+                    key={op.id}
+                    className={`border-b border-white/[0.09] pb-[13px] pt-3 animate-[rise_0.25s_ease-out_backwards] transition-opacity ${op.failed ? "opacity-50" : ""}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="mb-[3px] flex min-h-5 items-center gap-2 text-[13px] text-zinc-500">
+                          <span className="font-medium text-zinc-400">{op.author_name}</span>
+                          <time className="tabular-nums">{clockTime(op.created_at, true)}</time>
+                          {op.failed && (
+                            <span className="text-red-400 text-[10px]">
+                              {op.failReason === "rate_limited"
+                                ? "Too fast — try again"
+                                : op.failReason === "daily_limit"
+                                  ? "Daily post limit reached"
+                                  : op.failReason === "paused"
+                                    ? "Posting briefly paused"
+                                    : op.failReason === "rejected_content"
+                                      ? "Can't be posted"
+                                      : op.failReason === "too_long"
+                                        ? `Too long — ${MAX_POST_LENGTH} character max`
+                                        : "Failed to post"}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[17px] leading-[1.38] tracking-[-0.012em] text-zinc-100 whitespace-pre-wrap break-words">
+                          {op.content}
+                        </p>
+                      </div>
+                      <div aria-hidden="true" className="w-7 shrink-0" />
+                    </div>
+                  </article>
+                ))}
+              </div>
             )}
-          </button>
+          </div>
         </div>
-      )}
+
+        {/* ↓ button — jump to newest (live) or back to latest (origin). Always
+            mounted and floating over the feed: it fades and scales in and out
+            instead of taking space from the list. */}
+        <button
+          type="button"
+          onClick={handleDownButton}
+          aria-label={mode === "origin" ? "Back to latest" : "Scroll to bottom"}
+          aria-hidden={!showDown}
+          tabIndex={showDown ? 0 : -1}
+          className={`absolute bottom-4 left-1/2 z-30 -ml-[18px] grid h-9 w-9 place-items-center rounded-full bg-[#1c1c1e]/85 text-zinc-100 shadow-[0_0_0_1px_rgba(255,255,255,0.09),0_4px_14px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-[opacity,scale] duration-200 ease-out active:opacity-60 ${
+            showDown ? "scale-100 opacity-100" : "pointer-events-none scale-75 opacity-0"
+          }`}
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+          {unreadCount > 0 && (
+            <span className="absolute -top-2 left-1/2 grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full bg-amber-500 px-1.5 text-xs font-semibold tabular-nums leading-none text-black">
+              {unreadCount}
+            </span>
+          )}
+        </button>
+      </div>
 
       {/* Pinned bottom — compose area. Overlaps the last 12px of the feed
           (-mt-3) so the composer's fade has something to fade over. */}

@@ -449,7 +449,7 @@ export function PostForm({
             className="compose-send group/send grid h-11 w-11 shrink-0 place-items-center rounded-full disabled:cursor-not-allowed"
             title={overLimit ? `Too long — ${MAX_POST_LENGTH} character max` : "Post"}
           >
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-amber-500 text-[#171000] transition-colors group-hover/send:bg-amber-400 group-disabled/send:bg-zinc-700 group-disabled/send:text-zinc-400">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-amber-500 text-[#171000] animate-[pop_0.18s_ease-out] transition-colors group-hover/send:bg-amber-400 group-disabled/send:bg-zinc-700 group-disabled/send:text-zinc-400">
               <svg
                 width="22"
                 height="22"
