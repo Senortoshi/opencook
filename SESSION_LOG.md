@@ -2,6 +2,14 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-17 — Server wallet swept out at the contributor's request
+
+- **Category:** operations (money moved). No code changed.
+- **Done:** the whole server wallet (99,991,638 sats across 9 coins) sent to an address the contributor gave, in one transaction (`4c89b10f…3d34e1`, 99,991,485 sats sent, 153 fee). Network accepted it; the explorer shows it waiting at the destination. The key was piped from Railway into a scratch script and never printed or written to a file.
+- **Effect on the live site:** the server wallet is empty. New posts save but wait for an on-chain record until it is refilled (the anchor sweep catches up then); free boosts fail or route to paid; `/api/health` will report the wallet low after the next block. Paid boosts and cook payments are unaffected (paid by the person boosting).
+- **Not done:** `BSV_WALLET_SPEND_DISABLED` was offered, not set.
+- **Next:** refill the server wallet with a small amount when posts should go on-chain again, or set the kill-switch.
+
 ## 2026-12-02 (eighth entry) — Cook payments audited, four fixes, switched on at Railway
 
 - **Category:** security, money path, deployment.
