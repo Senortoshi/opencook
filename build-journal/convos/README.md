@@ -4,6 +4,7 @@ The working sessions behind OpenCook, one file each, newest first. Written by `s
 
 Each file holds what the contributor typed and what the AI replied. Tool calls, their output and the AI's private reasoning are left out. Keys, emails and machine paths are blanked.
 
+- [2026-12-24: Session resume check-in](2026-12-24-b1ed166b.md)
 - [2026-12-18: Opencook cooking session](2026-12-18-8159aeef.md)
 - [2026-12-07: Conversation confusion](2026-12-07-2f41c9d5.md)
 - [2026-12-03: Gm fam lets pray](2026-12-03-f6c32b5e.md)

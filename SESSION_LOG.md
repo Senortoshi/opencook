@@ -2,6 +2,15 @@
 
 > Short summaries of each working session. AI agents: add an entry before ending any significant session.
 
+## 2026-12-23 — Cooks feature write-up for the main repo
+
+- **Category:** documentation. No code changed.
+- **Done:** `COOKS.md` written on a new branch, `docs/cooks-writeup`, cut from the main repo's `master` (40049d9), plus one line in its README. It covers what is built, the payment steps, data, known gaps, how to bring it in, and the owner's open decisions. Unbuilt ideas were left out, per the main repo's "don't deliberately pre-claim" rule.
+- **Found:** the main repo's `master` is 137 commits ahead of where this branch left it. A trial merge conflicts in 14 files, mostly the payment path. Its `clientSideBoot` can now answer `pending`; `fork-pay.ts` would report that as failed and could build a second payment, so the cook payment code must be ported onto the send ledger, not merged.
+- **Corrected:** "safety track" is a named list in the main repo's ROADMAP (broadcaster, ARC fix, passphrase strength and more), not the cook payment gaps.
+- **Not done:** no pull request opened. Nothing ported.
+- **Next:** open the pull request when the contributor says so; then port in the order given in `COOKS.md` section 7.
+
 ## 2026-12-17 — Server wallet swept out at the contributor's request
 
 - **Category:** operations (money moved). No code changed.
